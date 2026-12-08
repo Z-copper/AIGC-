@@ -25,6 +25,10 @@ const ROUTES: Array<[string, string]> = [
   ['admin-budget', '/admin/budget'],
   ['admin-rules', '/admin/rules'],
   ['admin-evals', '/admin/evals'],
+  ['admin-workflow', '/admin/workflow'],
+  ['admin-skills', '/admin/skills'],
+  ['admin-reconcile', '/admin/reconcile'],
+  ['admin-audit', '/admin/audit'],
 ]
 
 const css = readFileSync('src/styles/theme.css', 'utf-8')

@@ -511,3 +511,62 @@ WHERE NOT EXISTS (
 -- =====================================================================
 INSERT OR IGNORE INTO projects(id, project_name, topic, genre, art_style, episode_count, budget_per_episode)
 VALUES (1, '深夜便利店', '都市奇幻 · 凌晨三点收到一条会应验的预言短信', '都市奇幻', 'ANIME', 12, 600);
+
+
+-- =====================================================================
+-- 种子数据：判据清单（17 条）
+-- 真源是 backend/python/agent_runtime/judges/rules.py 的 RULE_META，
+-- 改判据要改代码再重新生成本段，不要直接改库——库只是给管理端页面读的投影。
+-- 幂等：同 rule_code 只插一次。目标口径 138 条，其余在 P2-5 补齐。
+-- =====================================================================
+INSERT INTO judge_rule(rule_code, scope, severity, incident_ref, fix_hint)
+SELECT 'asset.anchor_required', 'ASSET', 'BLOCK', NULL, '给每个角色补 @CHR-xx 锚点，下游出图靠它定位'
+WHERE NOT EXISTS (SELECT 1 FROM judge_rule WHERE rule_code = 'asset.anchor_required');
+INSERT INTO judge_rule(rule_code, scope, severity, incident_ref, fix_hint)
+SELECT 'asset.anchor_unique', 'ASSET', 'BLOCK', NULL, '锚点重复会让出图串脸，重新编号'
+WHERE NOT EXISTS (SELECT 1 FROM judge_rule WHERE rule_code = 'asset.anchor_unique');
+INSERT INTO judge_rule(rule_code, scope, severity, incident_ref, fix_hint)
+SELECT 'asset.locked_visible', 'ASSET', 'WARN', '字面匹配两版都被同义改写打死（左眉旧疤 / 驼背对背驼得厉害）', '把 locked 的特征原样写进 look，别只锁不写'
+WHERE NOT EXISTS (SELECT 1 FROM judge_rule WHERE rule_code = 'asset.locked_visible');
+INSERT INTO judge_rule(rule_code, scope, severity, incident_ref, fix_hint)
+SELECT 'market.comparable_gap', 'MARKET', 'WARN', NULL, '每个对标都要写清它没做到、我们能补的缺口'
+WHERE NOT EXISTS (SELECT 1 FROM judge_rule WHERE rule_code = 'market.comparable_gap');
+INSERT INTO judge_rule(rule_code, scope, severity, incident_ref, fix_hint)
+SELECT 'market.comparables', 'MARKET', 'BLOCK', NULL, '至少给两个对标；只有一个说明还没摸清赛道'
+WHERE NOT EXISTS (SELECT 1 FROM judge_rule WHERE rule_code = 'market.comparables');
+INSERT INTO judge_rule(rule_code, scope, severity, incident_ref, fix_hint)
+SELECT 'market.selling_proof', 'MARKET', 'WARN', NULL, '卖点后面补证据：剧里的具体设计，或可查的外部依据'
+WHERE NOT EXISTS (SELECT 1 FROM judge_rule WHERE rule_code = 'market.selling_proof');
+INSERT INTO judge_rule(rule_code, scope, severity, incident_ref, fix_hint)
+SELECT 'media.budget_ceiling', 'MEDIA', 'BLOCK', NULL, '预估超预算就调低规格或调高预算，不能带病出片'
+WHERE NOT EXISTS (SELECT 1 FROM judge_rule WHERE rule_code = 'media.budget_ceiling');
+INSERT INTO judge_rule(rule_code, scope, severity, incident_ref, fix_hint)
+SELECT 'script.beat_action', 'SCRIPT', 'BLOCK', NULL, '每个节拍都要有能被拍出来的物理动作'
+WHERE NOT EXISTS (SELECT 1 FROM judge_rule WHERE rule_code = 'script.beat_action');
+INSERT INTO judge_rule(rule_code, scope, severity, incident_ref, fix_hint)
+SELECT 'script.dialogue_short', 'SCRIPT', 'WARN', NULL, '竖屏一屏只放十几个字，长台词拆成两句或改成动作'
+WHERE NOT EXISTS (SELECT 1 FROM judge_rule WHERE rule_code = 'script.dialogue_short');
+INSERT INTO judge_rule(rule_code, scope, severity, incident_ref, fix_hint)
+SELECT 'shot.camera_motivation', 'SHOT', 'BLOCK', NULL, '补一句「为什么这个镜头要动」，或者直接改回固定'
+WHERE NOT EXISTS (SELECT 1 FROM judge_rule WHERE rule_code = 'shot.camera_motivation');
+INSERT INTO judge_rule(rule_code, scope, severity, incident_ref, fix_hint)
+SELECT 'shot.camera_ratio', 'SHOT', 'WARN', '接真模型后首轮，25 镜里 16 镜都在推拉摇移', '运动镜头压到三分之一以内，优先保留有明确动机的那几个'
+WHERE NOT EXISTS (SELECT 1 FROM judge_rule WHERE rule_code = 'shot.camera_ratio');
+INSERT INTO judge_rule(rule_code, scope, severity, incident_ref, fix_hint)
+SELECT 'shot.duration_range', 'SHOT', 'BLOCK', NULL, '把单镜调到 3–15 秒；装不下就拆成两镜，别硬拉时长'
+WHERE NOT EXISTS (SELECT 1 FROM judge_rule WHERE rule_code = 'shot.duration_range');
+INSERT INTO judge_rule(rule_code, scope, severity, incident_ref, fix_hint)
+SELECT 'shot.one_action', 'SHOT', 'BLOCK', '第一期按逗号切分动作，25 镜里误伤 10 镜', '分号/句号切开后的后半句删掉或拆到下一镜；逗号连的修饰保留'
+WHERE NOT EXISTS (SELECT 1 FROM judge_rule WHERE rule_code = 'shot.one_action');
+INSERT INTO judge_rule(rule_code, scope, severity, incident_ref, fix_hint)
+SELECT 'shot.size_variety', 'SHOT', 'WARN', NULL, '插入一个不同景别，景别变化是竖屏唯一的剪辑节奏'
+WHERE NOT EXISTS (SELECT 1 FROM judge_rule WHERE rule_code = 'shot.size_variety');
+INSERT INTO judge_rule(rule_code, scope, severity, incident_ref, fix_hint)
+SELECT 'story.act_turning', 'EPISODE', 'BLOCK', NULL, '每一幕都要有转折点，且要让主角失去点什么'
+WHERE NOT EXISTS (SELECT 1 FROM judge_rule WHERE rule_code = 'story.act_turning');
+INSERT INTO judge_rule(rule_code, scope, severity, incident_ref, fix_hint)
+SELECT 'story.episode_turn', 'EPISODE', 'BLOCK', NULL, '每集补一个具体转折事件，不要写「情绪升温」'
+WHERE NOT EXISTS (SELECT 1 FROM judge_rule WHERE rule_code = 'story.episode_turn');
+INSERT INTO judge_rule(rule_code, scope, severity, incident_ref, fix_hint)
+SELECT 'story.protagonist_flaw', 'EPISODE', 'WARN', NULL, '给主角一个会害到自己的缺陷，没有缺陷的剧情只能靠巧合推进'
+WHERE NOT EXISTS (SELECT 1 FROM judge_rule WHERE rule_code = 'story.protagonist_flaw');

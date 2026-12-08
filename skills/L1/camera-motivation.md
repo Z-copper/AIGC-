@@ -2,6 +2,11 @@
 name: camera-motivation
 priority: 20
 task_types: [board.storyboard, board.revise]
+domain: 分镜
+source: 自建，依据判据 shot.camera_motivation 的踩坑记录
+license: 自有
+applies_to: 分镜稿生成、被打回镜头的定向重写
+invalid_when: 单镜短于 4 秒时运镜来不及成立，此时应变固定而非补理由
 ---
 
 # 运镜必须有动机

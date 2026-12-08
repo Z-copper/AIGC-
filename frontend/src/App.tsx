@@ -13,6 +13,10 @@ import TimelinePage from './pages/TimelinePage'
 import AdminBudget from './pages/admin/AdminBudget'
 import AdminRules from './pages/admin/AdminRules'
 import AdminEvals from './pages/admin/AdminEvals'
+import AdminWorkflow from './pages/admin/AdminWorkflow'
+import AdminSkills from './pages/admin/AdminSkills'
+import AdminReconcile from './pages/admin/AdminReconcile'
+import AdminAudit from './pages/admin/AdminAudit'
 
 /**
  * 13 条路由：用户端 10 条 + 管理端 3 条。
@@ -38,6 +42,10 @@ export default function App() {
       <Route path="/admin/budget" element={<AdminBudget />} />
       <Route path="/admin/rules" element={<AdminRules />} />
       <Route path="/admin/evals" element={<AdminEvals />} />
+      <Route path="/admin/workflow" element={<AdminWorkflow />} />
+      <Route path="/admin/skills" element={<AdminSkills />} />
+      <Route path="/admin/reconcile" element={<AdminReconcile />} />
+      <Route path="/admin/audit" element={<AdminAudit />} />
 
       <Route path="*" element={<Navigate to="/projects" replace />} />
     </Routes>

@@ -112,6 +112,13 @@ def check_prompts() -> int:
 
 
 def main(argv: list[str]) -> int:
+    if "--dump-rules" in argv:
+        # 判据元数据的真源是 judges/rules.py，这里只做导出。
+        # 控制面读这份 JSON 写 judge_rule 表，管理端「质量规矩」页读库。
+        from judges.rules import dump_rule_meta
+        print(json.dumps(dump_rule_meta(), ensure_ascii=False, indent=2))
+        return 0
+
     if "--check-prompts" in argv:
         return check_prompts()
 

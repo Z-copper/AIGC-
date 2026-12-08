@@ -294,3 +294,97 @@ def all_rule_ids() -> List[str]:
         for f in fs:
             ids.add(f({}).rule_id)
     return sorted(ids)
+
+
+# ---- 判据元数据 ----------------------------------------------------------
+# 真源就在这里，别处只做导出（`runtime.py --dump-rules` → judge_rule 表 → 管理端页面）。
+# incidentRef 只写真实发生过的：写不出来的留空，不许编一个像样的「事故」来凑数。
+
+RULE_META: Dict[str, Dict[str, str]] = {
+    "shot.duration_range": {
+        "scope": "SHOT", "severity": "BLOCK",
+        "fixHint": "把单镜调到 3–15 秒；装不下就拆成两镜，别硬拉时长",
+    },
+    "shot.one_action": {
+        "scope": "SHOT", "severity": "BLOCK",
+        "incidentRef": "第一期按逗号切分动作，25 镜里误伤 10 镜",
+        "fixHint": "分号/句号切开后的后半句删掉或拆到下一镜；逗号连的修饰保留",
+    },
+    "shot.camera_motivation": {
+        "scope": "SHOT", "severity": "BLOCK",
+        "fixHint": "补一句「为什么这个镜头要动」，或者直接改回固定",
+    },
+    "shot.size_variety": {
+        "scope": "SHOT", "severity": "WARN",
+        "fixHint": "插入一个不同景别，景别变化是竖屏唯一的剪辑节奏",
+    },
+    "shot.camera_ratio": {
+        "scope": "SHOT", "severity": "WARN",
+        "incidentRef": "接真模型后首轮，25 镜里 16 镜都在推拉摇移",
+        "fixHint": "运动镜头压到三分之一以内，优先保留有明确动机的那几个",
+    },
+    "asset.anchor_required": {
+        "scope": "ASSET", "severity": "BLOCK",
+        "fixHint": "给每个角色补 @CHR-xx 锚点，下游出图靠它定位",
+    },
+    "asset.anchor_unique": {
+        "scope": "ASSET", "severity": "BLOCK",
+        "fixHint": "锚点重复会让出图串脸，重新编号",
+    },
+    "asset.locked_visible": {
+        "scope": "ASSET", "severity": "WARN",
+        "incidentRef": "字面匹配两版都被同义改写打死（左眉旧疤 / 驼背对背驼得厉害）",
+        "fixHint": "把 locked 的特征原样写进 look，别只锁不写",
+    },
+    "script.beat_action": {
+        "scope": "SCRIPT", "severity": "BLOCK",
+        "fixHint": "每个节拍都要有能被拍出来的物理动作",
+    },
+    "script.dialogue_short": {
+        "scope": "SCRIPT", "severity": "WARN",
+        "fixHint": "竖屏一屏只放十几个字，长台词拆成两句或改成动作",
+    },
+    "story.episode_turn": {
+        "scope": "EPISODE", "severity": "BLOCK",
+        "fixHint": "每集补一个具体转折事件，不要写「情绪升温」",
+    },
+    "story.act_turning": {
+        "scope": "EPISODE", "severity": "BLOCK",
+        "fixHint": "每一幕都要有转折点，且要让主角失去点什么",
+    },
+    "story.protagonist_flaw": {
+        "scope": "EPISODE", "severity": "WARN",
+        "fixHint": "给主角一个会害到自己的缺陷，没有缺陷的剧情只能靠巧合推进",
+    },
+    "market.comparables": {
+        "scope": "MARKET", "severity": "BLOCK",
+        "fixHint": "至少给两个对标；只有一个说明还没摸清赛道",
+    },
+    "market.comparable_gap": {
+        "scope": "MARKET", "severity": "WARN",
+        "fixHint": "每个对标都要写清它没做到、我们能补的缺口",
+    },
+    "market.selling_proof": {
+        "scope": "MARKET", "severity": "WARN",
+        "fixHint": "卖点后面补证据：剧里的具体设计，或可查的外部依据",
+    },
+    "media.budget_ceiling": {
+        "scope": "MEDIA", "severity": "BLOCK",
+        "fixHint": "预估超预算就调低规格或调高预算，不能带病出片",
+    },
+}
+
+
+def dump_rule_meta() -> List[Dict[str, str]]:
+    """导出全部判据元数据，供控制面写 judge_rule 表。"""
+    out = []
+    for rule_id in all_rule_ids():
+        meta = RULE_META.get(rule_id, {})
+        out.append({
+            "ruleCode": rule_id,
+            "scope": meta.get("scope", "SHOT"),
+            "severity": meta.get("severity", "BLOCK"),
+            "incidentRef": meta.get("incidentRef", ""),
+            "fixHint": meta.get("fixHint", ""),
+        })
+    return out

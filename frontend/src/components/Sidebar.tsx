@@ -24,12 +24,21 @@ export default function Sidebar({ active }: { active?: string }) {
         <NavLink className={({ isActive }) => `navitem ${isActive ? 'on' : ''}`} to="/projects/new">
           <span className="ico">＋</span>新建创作
         </NavLink>
-        <NavLink
-          className={({ isActive }) => `navitem ${isActive ? 'on' : ''}`}
-          to={runNo ? `/runs/${runNo}/workbench` : '/projects'}
-        >
-          <span className="ico">✎</span>创作工坊
-        </NavLink>
+        {/* 创作工坊必须有当前运行才有意义。没运行时以前 to 退化成 /projects，
+            和「我的项目」撞成同一个路径，两个 NavLink 同时点亮。
+            现在没运行就渲染成禁用态：不亮、不可点、给一句为什么。 */}
+        {runNo ? (
+          <NavLink
+            className={({ isActive }) => `navitem ${isActive ? 'on' : ''}`}
+            to={`/runs/${runNo}/workbench`}
+          >
+            <span className="ico">✎</span>创作工坊
+          </NavLink>
+        ) : (
+          <span className="navitem off" title="先从「我的项目」里打开一个项目">
+            <span className="ico">✎</span>创作工坊
+          </span>
+        )}
       </div>
 
       {runNo ? (
@@ -56,14 +65,26 @@ export default function Sidebar({ active }: { active?: string }) {
 
       <div className="navgroup">
         <div className="cap">维护</div>
-        <NavLink className={({ isActive }) => `navitem ${isActive ? 'on' : ''}`} to="/admin/budget">
-          <span className="ico">◫</span>预算与额度
+        <NavLink className={({ isActive }) => `navitem ${isActive ? 'on' : ''}`} to="/admin/workflow">
+          <span className="ico">⌗</span>流程模板
+        </NavLink>
+        <NavLink className={({ isActive }) => `navitem ${isActive ? 'on' : ''}`} to="/admin/skills">
+          <span className="ico">▦</span>行业知识
         </NavLink>
         <NavLink className={({ isActive }) => `navitem ${isActive ? 'on' : ''}`} to="/admin/rules">
           <span className="ico">◎</span>规则与判据
         </NavLink>
         <NavLink className={({ isActive }) => `navitem ${isActive ? 'on' : ''}`} to="/admin/evals">
-          <span className="ico">◇</span>评测与对账
+          <span className="ico">◇</span>评测与对比
+        </NavLink>
+        <NavLink className={({ isActive }) => `navitem ${isActive ? 'on' : ''}`} to="/admin/reconcile">
+          <span className="ico">⇄</span>对账中心
+        </NavLink>
+        <NavLink className={({ isActive }) => `navitem ${isActive ? 'on' : ''}`} to="/admin/audit">
+          <span className="ico">☰</span>运行审计
+        </NavLink>
+        <NavLink className={({ isActive }) => `navitem ${isActive ? 'on' : ''}`} to="/admin/budget">
+          <span className="ico">◫</span>预算与额度
         </NavLink>
       </div>
     </aside>

@@ -1,72 +1,99 @@
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import PageShell from '../../components/PageShell'
+import { api, type JudgeRuleData } from '../../api/client'
 
-const BLOCKS = [
-  { name: 'shot-one-action', priority: 10, types: 'board.storyboard / board.revise', hits: 214 },
-  { name: 'shot-duration-budget', priority: 15, types: 'board.timing / board.storyboard', hits: 187 },
-  { name: 'camera-motivation', priority: 20, types: 'board.storyboard / board.revise', hits: 143 },
-]
-
-const JUDGES = [
-  { id: 'shot.duration_range', desc: '单镜时长 3–15 秒', fails: 12 },
-  { id: 'shot.one_action', desc: '一镜只写一个可拍动作', fails: 5 },
-  { id: 'shot.camera_motivation', desc: '写运镜必须给动机', fails: 9 },
-  { id: 'asset.anchor_required', desc: '角色必须有锚点', fails: 0 },
-  { id: 'market.comparables', desc: '对标作品至少 2 个', fails: 3 },
-  { id: 'story.episode_turn', desc: '每集必须有转折', fails: 4 },
-  { id: 'media.budget_ceiling', desc: '预估不得超预算上限', fails: 0 },
-]
+/**
+ * 质量规矩：能机器判的那批判据，带范围、严重度、对应事故和改法。
+ *
+ * 数据读 judge_rule 表，而表的种子由 Python 侧 `runtime.py --dump-rules` 生成——
+ * 判据的真源始终是 judges/rules.py，页面只是它的投影。
+ * 以前这页写死「7 条判据」，实际是 17 条，那种假数字比空页面更糟。
+ */
+const SCOPE_LABEL: Record<string, string> = {
+  SHOT: '分镜',
+  ASSET: '资产',
+  SCRIPT: '剧本',
+  EPISODE: '分集',
+  MARKET: '市场',
+  MEDIA: '媒体',
+}
 
 export default function AdminRules() {
+  const [data, setData] = useState<JudgeRuleData | null>(null)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    api.judgeRules().then(setData).catch((e: Error) => setError(e.message))
+  }, [])
+
+  const gap = data ? Math.max(0, data.targetCount - data.count) : 0
+
   return (
     <PageShell
       eyebrow="OPS · 规则与判据"
-      title="规则块与判据"
-      sub="规则块按优先级塞进提示词，超预算整块丢弃；判据能机判的先行"
-      right={<span className="chip info">3 块规则 · 7 条判据</span>}
+      title="质量规矩"
+      sub="能机器判的先机器判；判不了的留给语义评审。每条都要能追到一次真实的坑"
+      right={data ? <span className="chip info">{data.count} / {data.targetCount} 条</span> : null}
     >
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--s-5)' }}>
-        <div>
-          <div className="t-16" style={{ marginBottom: 'var(--s-3)' }}>规则块（skills/L1）</div>
-          <div className="shots">
-            <div className="row head" style={{ gridTemplateColumns: 'minmax(0,1fr) 56px 60px' }}>
-              <span>块名</span><span>优先级</span><span>命中</span>
-            </div>
-            {BLOCKS.map((b) => (
-              <div key={b.name} className="row" style={{ gridTemplateColumns: 'minmax(0,1fr) 56px 60px' }}>
-                <span>
-                  <span className="t-13">{b.name}</span>
-                  <span className="t-11" style={{ display: 'block' }}>{b.types}</span>
-                </span>
-                <span className="t-12">{b.priority}</span>
-                <span className="t-12">{b.hits}</span>
-              </div>
-            ))}
-          </div>
-          <div className="t-11" style={{ marginTop: 'var(--s-3)' }}>
-            装配时按优先级从低到高塞进提示词，超预算就整块丢弃并记装配日志，不做半块截断。
-          </div>
-        </div>
+      {error ? <div className="card t-13" style={{ color: 'var(--danger)' }}>读取失败：{error}</div> : null}
+      {!data && !error ? <div className="card t-12">读取中…</div> : null}
 
-        <div>
-          <div className="t-16" style={{ marginBottom: 'var(--s-3)' }}>判据</div>
-          <div className="shots">
-            <div className="row head" style={{ gridTemplateColumns: 'minmax(0,1fr) 60px' }}>
-              <span>判据</span><span>近期失败</span>
+      {data ? (
+        <div className="card" style={{ marginBottom: 'var(--s-4)', display: 'flex', gap: 'var(--s-4)', alignItems: 'center' }}>
+          <span className="num">{data.count}</span>
+          <div>
+            <div className="t-13">已落地判据</div>
+            <div className="t-11">
+              目标 {data.targetCount} 条，还缺 {gap} 条；已覆盖：
+              {Object.entries(data.byScope).map(([k, v]) => `${SCOPE_LABEL[k] ?? k} ${v}`).join('、')}
             </div>
-            {JUDGES.map((j) => (
-              <div key={j.id} className="row" style={{ gridTemplateColumns: 'minmax(0,1fr) 60px' }}>
-                <span>
-                  <span className="t-12" style={{ fontFamily: 'var(--mono)' }}>{j.id}</span>
-                  <span className="t-11" style={{ display: 'block' }}>{j.desc}</span>
-                </span>
-                <span className={j.fails > 5 ? 'chip bad' : 'chip mute'} style={{ justifySelf: 'start' }}>{j.fails}</span>
-              </div>
-            ))}
           </div>
-          <div className="t-11" style={{ marginTop: 'var(--s-3)' }}>
-            第一期只落了 7 条可机判的；原资料的 138 条在第二期补齐。
+          <div style={{ marginLeft: 'auto' }}>
+            <Link className="btn sm" to="/admin/skills">看规则块（{SCOPE_LABEL.SHOT}等工艺知识）</Link>
           </div>
         </div>
+      ) : null}
+
+      {data && data.count === 0 ? (
+        <div className="card t-12">
+          还没有判据种子。先跑
+          <code> python runtime.py --dump-rules </code>
+          生成，再按 schema.sql 末尾的种子段落入库。
+        </div>
+      ) : null}
+
+      {data && data.count > 0 ? (
+        <div className="shots">
+          <div
+            className="row head"
+            style={{ gridTemplateColumns: '212px 60px 56px minmax(0,1fr) minmax(0,1.15fr)' }}
+          >
+            <span>判据</span><span>范围</span><span>级别</span><span>对应的事</span><span>怎么改</span>
+          </div>
+          {data.rules.map((r) => (
+            <div
+              key={r.ruleCode}
+              className="row"
+              style={{ gridTemplateColumns: '212px 60px 56px minmax(0,1fr) minmax(0,1.15fr)' }}
+            >
+              <span className="t-12" style={{ fontFamily: 'var(--mono)' }}>{r.ruleCode}</span>
+              <span className="t-12">{SCOPE_LABEL[r.scope] ?? r.scope}</span>
+              <span>
+                <span className={r.severity === 'BLOCK' ? 'chip bad' : 'chip warn'}>
+                  {r.severity === 'BLOCK' ? '拦截' : '提醒'}
+                </span>
+              </span>
+              <span className="t-11">{r.incidentRef || <span style={{ color: 'var(--text-3)' }}>—</span>}</span>
+              <span className="t-11">{r.fixHint || '—'}</span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      <div className="t-11" style={{ marginTop: 'var(--s-4)' }}>
+        拦截级判据不通过会触发修订轮，两轮修不好转人工；提醒级只记录不拦。
+        判据定义在 <code>backend/python/agent_runtime/judges/rules.py</code>，改判据请改代码再重新种子化。
       </div>
     </PageShell>
   )

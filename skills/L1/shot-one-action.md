@@ -2,6 +2,11 @@
 name: shot-one-action
 priority: 10
 task_types: [board.storyboard, board.revise, board.judge]
+domain: 分镜
+source: 自建，依据判据 shot.one_action 的踩坑记录
+license: 自有
+applies_to: 分镜稿生成、镜头判据检查
+invalid_when: 长镜头调度类内容（一镜到底）不适用，那类镜头本就要求连续动作
 ---
 
 # 一镜一动作

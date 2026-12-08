@@ -44,6 +44,18 @@ public class DagRegistry {
         return dags.values().stream().mapToInt(StageDag::gateCount).sum();
     }
 
+    /** 全部阶段，按 Stage 声明顺序（MARKET → STORY → BOARD → MEDIA）。给流程模板页用。 */
+    public List<StageDag> all() {
+        List<StageDag> out = new ArrayList<>();
+        for (Stage s : Stage.values()) {
+            StageDag d = dags.get(s);
+            if (d != null) {
+                out.add(d);
+            }
+        }
+        return out;
+    }
+
     private void load() {
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(
                 new ClassPathResource("workflow.dag").getInputStream(), StandardCharsets.UTF_8))) {

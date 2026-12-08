@@ -183,6 +183,10 @@ body {
 .navitem .ico { width: 14px; text-align: center; color: var(--text-3); font-size: var(--fs-12); }
 .navitem.on .ico { color: var(--accent); }
 .navitem .tail { margin-left: auto; font-size: var(--fs-11); color: var(--text-3); }
+/* 禁用态：条件不满足的入口（比如没选运行时的「创作工坊」）不隐藏，
+   但也不能假装可点——不给 hover、不给选中色，鼠标变禁止。 */
+.navitem.off { color: var(--text-3); cursor: not-allowed; }
+.navitem.off:hover { background: transparent; color: var(--text-3); }
 
 /* 主区：近白画布 + 细网格。网格铺在画布上而不是 body 上，
    卡片才有“浮在图纸上”的感觉；铺在 body 上会和侧栏白底打架。 */

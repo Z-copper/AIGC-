@@ -24,6 +24,10 @@ const ROUTES = [
   '/admin/budget',
   '/admin/rules',
   '/admin/evals',
+  '/admin/workflow',
+  '/admin/skills',
+  '/admin/reconcile',
+  '/admin/audit',
 ]
 
 let failed = 0
@@ -46,5 +50,5 @@ for (const route of ROUTES) {
   }
 }
 
-console.log(failed === 0 ? `\n13 条路由全部渲染成功` : `\n${failed} 条路由渲染失败`)
+console.log(failed === 0 ? `\n${ROUTES.length} 条路由全部渲染成功` : `\n${failed} 条路由渲染失败`)
 process.exit(failed === 0 ? 0 : 1)

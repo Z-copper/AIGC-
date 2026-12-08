@@ -2,6 +2,11 @@
 name: shot-duration-budget
 priority: 15
 task_types: [board.timing, board.storyboard]
+domain: 分镜
+source: 自建，依据竖屏漫剧 3 分钟单集的实测节奏
+license: 自有
+applies_to: 单集分镜的时长排布、总时长核算
+invalid_when: 做横屏或单集超过 10 分钟时，3 到 15 秒的单镜区间不再适用
 ---
 
 # 单镜时长区间
