@@ -112,6 +112,51 @@ class MockWriter:
         }
 
     def _board(self, task_type: str, rev: int) -> Dict[str, Any]:
+        """分镜资产阶段有两种产物：定妆图（人物外观）与分镜稿。"""
+        if task_type == "board.refimage":
+            return self._refimage(rev)
+        return self._board_shots(rev)
+
+    def _refimage(self, rev: int) -> Dict[str, Any]:
+        """定妆图：每个角色正/侧/背三视图 + 外观锚点。
+
+        mock 下图片地址是 mock:// 占位，前端据此画占位块；第二期换成真实图片地址即可。
+        第 0 轮故意让反派缺背面图，用来演示「用户打回 → 重出 → 再确认」。
+        """
+        base = "mock://image/board.refimage"
+        hero = {"FRONT": f"{base}/CHR-01/front",
+                "SIDE": f"{base}/CHR-01/side",
+                "BACK": f"{base}/CHR-01/back"}
+        villain = {"FRONT": f"{base}/CHR-02/front",
+                   "SIDE": f"{base}/CHR-02/side"}
+        if rev >= 1:
+            villain["BACK"] = f"{base}/CHR-02/back"
+        return {
+            "revisionNo": rev,
+            "styleNote": "厚涂质感，冷色环境光，竖屏 9:16，单集统一画风",
+            "characters": [
+                {
+                    "anchor": "@CHR-01",
+                    "name": "林晚",
+                    "role": "主角",
+                    "look": "黑发齐肩、旧灰色卫衣、左手腕一道旧疤，眼神偏钝",
+                    "ageBand": "20 出头",
+                    "locked": ["发型", "左手腕疤痕", "卫衣款式"],
+                    "views": hero,
+                },
+                {
+                    "anchor": "@CHR-02",
+                    "name": "老陈",
+                    "role": "店长",
+                    "look": "花白短发、深色围裙、常年戴白手套，左手小指略弯",
+                    "ageBand": "50 上下",
+                    "locked": ["发型", "手套", "小指弯折"],
+                    "views": villain,
+                },
+            ],
+        }
+
+    def _board_shots(self, rev: int) -> Dict[str, Any]:
         shots = [
             {"no": 1, "size": "MEDIUM", "durationSec": 4.0, "action": "主角推门进店",
              "cameraMove": "固定", "cameraReason": "", "anchor": "@SCN-01"},

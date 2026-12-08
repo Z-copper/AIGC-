@@ -1,4 +1,4 @@
-import type { RunDetail, TimelineEvent } from '../api/client'
+import type { CastView, RunDetail, TimelineEvent } from '../api/client'
 import { TOTAL_GATES, TOTAL_STEPS } from './constants'
 
 /** 占位数据：没有真实运行号时页面照常可看（第一期骨架要能演示）。 */
@@ -49,4 +49,41 @@ export const DEMO_STATS = {
   videos: 8,
   judgePassed: 131,
   judgeTotal: 138,
+}
+
+/** 人物外观审查的占位数据：一个已确认、一个待审（缺背面）。 */
+export const DEMO_CAST: CastView = {
+  runNo: 'R20261208-0001',
+  gateState: 'WAITING_GATE',
+  revisionNo: 0,
+  approved: 1,
+  total: 2,
+  canApprove: false,
+  members: [
+    {
+      anchor: '@CHR-01',
+      name: '林晚',
+      look: '黑发齐肩、旧灰色卫衣、左手腕一道旧疤，眼神偏钝',
+      views: {
+        FRONT: 'mock://image/board.refimage/CHR-01/front',
+        SIDE: 'mock://image/board.refimage/CHR-01/side',
+        BACK: 'mock://image/board.refimage/CHR-01/back',
+      },
+      decision: 'APPROVE',
+      comment: '外形对味',
+      reviewedAt: '2026-12-08 11:24',
+    },
+    {
+      anchor: '@CHR-02',
+      name: '老陈',
+      look: '花白短发、深色围裙、常年戴白手套，左手小指略弯',
+      views: {
+        FRONT: 'mock://image/board.refimage/CHR-02/front',
+        SIDE: 'mock://image/board.refimage/CHR-02/side',
+      },
+      decision: 'PENDING',
+      comment: '',
+      reviewedAt: '',
+    },
+  ],
 }

@@ -12,7 +12,8 @@ public record ControlPlaneProperties(
         AgentRuntime agentRuntime,
         MediaGateway mediaGateway,
         Llm llm,
-        Revision revision
+        Revision revision,
+        Artifacts artifacts
 ) {
     public record AgentRuntime(String cmd, String script, long timeoutMs, String mode,
                                List<String> mockInsufficientOnce) {
@@ -32,5 +33,9 @@ public record ControlPlaneProperties(
     }
 
     public record Revision(int maxRounds) {
+    }
+
+    /** 产物落盘目录：Python 写文件、控制面只读，库里只存 ref。 */
+    public record Artifacts(String dir) {
     }
 }

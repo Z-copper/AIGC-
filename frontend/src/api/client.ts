@@ -41,6 +41,26 @@ export type TimelineEvent = {
   remark: string | null
 }
 
+export type CastMember = {
+  anchor: string
+  name: string
+  look: string
+  views: Record<string, string>
+  decision: 'APPROVE' | 'REVISE' | 'PENDING'
+  comment: string
+  reviewedAt: string
+}
+
+export type CastView = {
+  runNo: string
+  gateState: string
+  revisionNo: number
+  approved: number
+  total: number
+  canApprove: boolean
+  members: CastMember[]
+}
+
 export const api = {
   createRun: (body: { stage?: string; projectId?: number; budgetCredit?: number }) =>
     request<RunDetail>('/api/runs', { method: 'POST', body: JSON.stringify(body) }),
@@ -58,6 +78,15 @@ export const api = {
 
   decide: (runNo: string, stepKey: string, decision: 'APPROVE' | 'REVISE', comment = '') =>
     request<StepView>(`/api/runs/${runNo}/gates/${stepKey}/decision`, {
+      method: 'POST',
+      body: JSON.stringify({ decision, comment }),
+    }),
+
+  /** 人物外观审查：出完定妆图后逐个角色确认 */
+  cast: (runNo: string) => request<CastView>(`/api/runs/${runNo}/cast`),
+
+  reviewCast: (runNo: string, anchor: string, decision: 'APPROVE' | 'REVISE', comment = '') =>
+    request<CastView>(`/api/runs/${runNo}/cast/${encodeURIComponent(anchor)}/review`, {
       method: 'POST',
       body: JSON.stringify({ decision, comment }),
     }),

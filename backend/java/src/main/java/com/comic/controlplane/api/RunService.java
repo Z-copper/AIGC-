@@ -34,13 +34,15 @@ public class RunService {
     private final DagRegistry registry;
     private final AgentDispatcher dispatcher;
     private final ControlPlaneProperties props;
+    private final CastService castService;
 
     public RunService(RunRepository repo, DagRegistry registry, AgentDispatcher dispatcher,
-                      ControlPlaneProperties props) {
+                      ControlPlaneProperties props, CastService castService) {
         this.repo = repo;
         this.registry = registry;
         this.dispatcher = dispatcher;
         this.props = props;
+        this.castService = castService;
     }
 
     public int totalNodes() {
@@ -214,6 +216,15 @@ public class RunService {
         }
         if (!StepState.WAITING_GATE.name().equals(step.state())) {
             throw new ApiError(409, "环节当前状态是 " + step.state() + "，只有等待确认时才能决策");
+        }
+
+        // 定妆图这道门多一道校验：人物得逐个审过，才能整门放行
+        if (CastService.STEP_REFIMAGE.equals(stepKey) && "APPROVE".equalsIgnoreCase(decision)) {
+            List<String> pending = castService.pendingApprovals(runNo);
+            if (!pending.isEmpty()) {
+                throw new ApiError(409, "还有角色没过审：" + String.join("、", pending)
+                        + "，先在「人物审查」里逐个确认满意");
+            }
         }
 
         String key = step.idempotencyKey() == null

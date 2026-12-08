@@ -1,51 +1,234 @@
+import { useCallback, useEffect, useState } from 'react'
+import { useParams } from 'react-router-dom'
+import { api, type CastMember, type CastView } from '../api/client'
 import PageShell from '../components/PageShell'
+import { DEMO_CAST } from '../lib/demo'
 
-const ASSETS = [
-  { kind: '角色', anchor: '@CHR-01', name: '林晚', views: 3, ready: true },
-  { kind: '角色', anchor: '@CHR-02', name: '老陈', views: 3, ready: true },
-  { kind: '场景', anchor: '@SCN-01', name: '便利店夜内', views: 2, ready: true },
-  { kind: '场景', anchor: '@SCN-02', name: '店外街道', views: 2, ready: false },
-  { kind: '道具', anchor: '@PRP-01', name: '旧收银机', views: 1, ready: false },
-]
+const VIEW_LABEL: Record<string, string> = { FRONT: '正面', SIDE: '侧面', BACK: '背面' }
+const VIEW_ORDER = ['FRONT', 'SIDE', 'BACK']
+
+/** 图片位：真图用 img，mock 或缺失用占位块，绝不假装有图。 */
+function ViewTile({
+  view,
+  src,
+  name,
+  big,
+}: {
+  view: string
+  src?: string
+  name: string
+  big?: boolean
+}) {
+  const real = Boolean(src && /^https?:/.test(src))
+  const style = {
+    height: big ? 260 : 66,
+    borderRadius: 'var(--r-md)',
+    background: 'var(--surface-3)',
+    border: '1px solid var(--line)',
+    display: 'grid',
+    placeItems: 'center',
+    overflow: 'hidden',
+  } as const
+
+  if (real) {
+    return (
+      <div style={style}>
+        <img
+          src={src}
+          alt={`${name} ${VIEW_LABEL[view] ?? view}`}
+          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+        />
+      </div>
+    )
+  }
+
+  return (
+    <div style={{ ...style, border: src ? '1px solid var(--line)' : '1px dashed var(--line-strong)' }}>
+      <div style={{ textAlign: 'center' }}>
+        <div className="t-20" style={{ color: 'var(--text-3)' }}>{name.slice(0, 1)}</div>
+        <div className="t-11">{VIEW_LABEL[view] ?? view}{src ? ' · Mock 占位' : ' · 缺图'}</div>
+      </div>
+    </div>
+  )
+}
+
+function Chip({ decision }: { decision: CastMember['decision'] }) {
+  if (decision === 'APPROVE') return <span className="chip ok">已确认满意</span>
+  if (decision === 'REVISE') return <span className="chip bad">已打回待重出</span>
+  return <span className="chip warn">待你审查</span>
+}
 
 export default function AssetsPage() {
+  const { runNo = '' } = useParams()
+  const [cast, setCast] = useState<CastView>(DEMO_CAST)
+  const [live, setLive] = useState(false)
+  const [comment, setComment] = useState<Record<string, string>>({})
+  const [msg, setMsg] = useState('')
+  const [busy, setBusy] = useState('')
+
+  const load = useCallback(async () => {
+    try {
+      const d = await api.cast(runNo)
+      setCast(d)
+      setLive(true)
+    } catch {
+      setLive(false) // 没有这个运行就退回占位数据，页面不白屏
+    }
+  }, [runNo])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  async function review(member: CastMember, decision: 'APPROVE' | 'REVISE') {
+    const text = (comment[member.anchor] ?? '').trim()
+    if (decision === 'REVISE' && !text) {
+      setMsg('不满意要写清哪里不对，否则 Agent 无从改起')
+      return
+    }
+    setBusy(member.anchor)
+    setMsg('')
+    try {
+      const d = await api.reviewCast(runNo, member.anchor, decision, text)
+      setCast(d)
+      setComment((c) => ({ ...c, [member.anchor]: '' }))
+      setMsg(decision === 'APPROVE' ? `${member.name}：已确认满意` : `${member.name}：已打回，等重出`)
+    } catch (e) {
+      setMsg(`操作失败：${(e as Error).message}`)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  async function approveGate() {
+    setBusy('gate')
+    try {
+      await api.decide(runNo, 'board.refimage', 'APPROVE', '人物外观全部确认')
+      setMsg('定妆图这道门已放行，进入分镜排布')
+      await load()
+    } catch (e) {
+      setMsg(`放行失败：${(e as Error).message}`)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const total = cast.members.length
+
   return (
     <PageShell
       eyebrow="BOARD · 资产"
-      title="资产与定妆图"
-      sub="角色三视图、场景图、道具清单；不满意可以重出"
+      title="人物外观审查"
+      sub="出完定妆图先给你看：逐个角色确认像不像，不满意写清哪里不对，重出后再确认"
       active="BOARD"
-      right={<span className="chip ok">角色 2/2 已定妆</span>}
+      right={
+        <>
+          {live ? <span className="chip ok">已连控制面</span> : <span className="chip mute">占位数据</span>}
+          <span className={cast.approved === total && total > 0 ? 'chip ok' : 'chip warn'}>
+            已确认 {cast.approved}/{total}
+          </span>
+          {cast.canApprove ? (
+            <button className="btn primary" onClick={approveGate} disabled={busy === 'gate'}>
+              全部满意，放行这道门
+            </button>
+          ) : null}
+        </>
+      }
       inspector={
-        <div className="panel" style={{ display: 'grid', gap: 'var(--s-3)' }}>
-          <div className="t-16">锚点规则</div>
-          <div className="t-12">
-            角色只用 @CHR-xx，场景 @SCN-xx，道具 @PRP-xx。分镜里引用的锚点必须在这里存在，否则锚点校验直接打回。
+        <div className="panel" style={{ display: 'grid', gap: 'var(--s-4)' }}>
+          <div>
+            <div className="t-11">当前轮次</div>
+            <div className="t-16">第 {cast.revisionNo + 1} 次出图</div>
+            <div className="t-11" style={{ marginTop: 4 }}>门状态：{cast.gateState}</div>
           </div>
           <div className="inset">
-            <div className="t-11">道具三态</div>
-            <div className="t-12">未出现 / 已出现 / 已消耗，跨镜沿用靠这个记。</div>
+            <div className="t-11">审查规则</div>
+            <div className="t-12">
+              每个角色单独确认。全过才允许「放行这道门」；打回要写意见，重出后所有角色重新确认，上一轮结论不沿用。
+            </div>
           </div>
+          <div className="inset">
+            <div className="t-11">锁定项</div>
+            <div className="t-12">发型、疤痕、手套这类标志特征会锁进身份锚点，重出时不允许漂移。</div>
+          </div>
+          {msg ? <div className="t-12" style={{ color: 'var(--text-2)' }}>{msg}</div> : null}
         </div>
       }
     >
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(232px, 1fr))', gap: 'var(--s-4)' }}>
-        {ASSETS.map((a) => (
-          <div key={a.anchor} className="card">
-            <div style={{ height: 132, borderRadius: 'var(--r-md)', background: a.ready ? 'var(--surface-3)' : 'transparent', border: a.ready ? 'none' : '1px dashed var(--line-strong)', display: 'grid', placeItems: 'center' }}>
-              <span className="t-11">{a.ready ? `三视图 ${a.views} 张` : '未生成'}</span>
-            </div>
-            <div style={{ marginTop: 'var(--s-3)', display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-              <span className="t-14">{a.name}</span>
-              <span className="chip mute">{a.kind}</span>
-            </div>
-            <div className="t-11" style={{ fontFamily: 'var(--mono)' }}>{a.anchor}</div>
-            <div style={{ display: 'flex', gap: 'var(--s-2)', marginTop: 'var(--s-3)' }}>
-              <button className="btn sm">重绘</button>
-              <button className="btn sm">上传</button>
+      <div style={{ display: 'grid', gap: 'var(--s-4)' }}>
+        {cast.members.map((m) => (
+          <div key={m.anchor} className="card">
+            <div style={{ display: 'grid', gridTemplateColumns: '220px minmax(0,1fr)', gap: 'var(--s-5)' }}>
+              <ViewTile view="FRONT" src={m.views.FRONT} name={m.name} big />
+
+              <div style={{ display: 'grid', gap: 'var(--s-3)', alignContent: 'start' }}>
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: 'var(--s-3)' }}>
+                  <span className="t-20">{m.name}</span>
+                  <span className="chip mute" style={{ fontFamily: 'var(--mono)' }}>{m.anchor}</span>
+                  <Chip decision={m.decision} />
+                </div>
+
+                <div className="t-13" style={{ color: 'var(--text-2)' }}>
+                  外观锚点：{m.look || '（产物未给出）'}
+                </div>
+
+                <div style={{ display: 'flex', gap: 'var(--s-2)' }}>
+                  {VIEW_ORDER.map((v) => (
+                    <div key={v} style={{ width: 96 }}>
+                      <ViewTile view={v} src={m.views[v]} name={m.name} />
+                      <div className="t-11" style={{ textAlign: 'center', marginTop: 4 }}>
+                        {VIEW_LABEL[v]}{m.views[v] ? '' : ' 缺'}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {m.comment ? (
+                  <div
+                    className="inset t-12"
+                    style={{ color: m.decision === 'REVISE' ? 'var(--danger)' : 'var(--text-2)' }}
+                  >
+                    你的意见：{m.comment}
+                  </div>
+                ) : null}
+
+                <div className="field">
+                  <label>不满意的话，写清哪里不对</label>
+                  <textarea
+                    rows={2}
+                    value={comment[m.anchor] ?? ''}
+                    onChange={(e) => setComment((c) => ({ ...c, [m.anchor]: e.target.value }))}
+                    placeholder="比如：背面图缺失；手套细节看不清；脸型和第 1 集不一致"
+                  />
+                </div>
+
+                <div style={{ display: 'flex', gap: 'var(--s-2)' }}>
+                  <button className="btn ok" onClick={() => review(m, 'APPROVE')} disabled={busy === m.anchor}>
+                    满意，就这个
+                  </button>
+                  <button className="btn bad" onClick={() => review(m, 'REVISE')} disabled={busy === m.anchor}>
+                    不满意，重出
+                  </button>
+                  <span className="t-11" style={{ alignSelf: 'center' }}>
+                    {m.reviewedAt ? `上次审查 ${m.reviewedAt}` : '尚未审查'}
+                  </span>
+                </div>
+              </div>
             </div>
           </div>
         ))}
+
+        <div className="card">
+          <div className="t-16" style={{ marginBottom: 'var(--s-2)' }}>场景与道具</div>
+          <div className="t-12">
+            场景图与道具清单在分镜阶段一起审；道具跨镜要记三态（未出现 / 已出现 / 已消耗），对不上即断裂。
+          </div>
+          <div style={{ display: 'flex', gap: 'var(--s-2)', marginTop: 'var(--s-3)', flexWrap: 'wrap' }}>
+            <span className="chip mute">@SCN-01 便利店夜内</span>
+            <span className="chip mute">@SCN-02 店外街道 · 未生成</span>
+            <span className="chip mute">@PRP-01 旧收银机 · 未生成</span>
+          </div>
+        </div>
       </div>
     </PageShell>
   )

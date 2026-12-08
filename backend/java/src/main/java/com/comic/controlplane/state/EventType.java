@@ -12,5 +12,7 @@ public enum EventType {
     RETRY,           // 重试
     REVISION_CAP,    // 修订用尽，转人工
     GATE_APPROVE,    // 人工确认放行
-    GATE_REVISE      // 人工打回，附意见
+    GATE_REVISE,     // 人工打回，附意见
+    ASSET_APPROVE,   // 单个角色外观审查通过
+    ASSET_REVISE     // 单个角色外观不满意，附意见
 }

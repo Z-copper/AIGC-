@@ -196,6 +196,21 @@ CREATE TABLE IF NOT EXISTS asset_ref_image (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uk_anchor_view ON asset_ref_image(anchor_id, view);
 
+-- 人物外观审查表（只追加）：出完定妆图后，逐个角色由用户确认「满意 / 不满意」。
+-- 一个角色一轮审查一条记录；同一轮重复提交由唯一索引挡住。
+CREATE TABLE IF NOT EXISTS asset_review (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id      INTEGER NOT NULL,
+  anchor_code TEXT NOT NULL,                         -- @CHR-01
+  revision_no INTEGER NOT NULL DEFAULT 0,            -- 定妆图第几轮
+  decision    TEXT NOT NULL,                         -- APPROVE / REVISE
+  comment     TEXT,                                  -- 不满意时的具体意见
+  reviewer    TEXT NOT NULL DEFAULT 'user',
+  create_time TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_asset_review ON asset_review(run_id, anchor_code, revision_no);
+CREATE INDEX IF NOT EXISTS idx_asset_review_run ON asset_review(run_id);
+
 -- 道具三态账本：初始位置 -> 持有者 -> 结束状态，相邻镜头前后对不上即断裂
 CREATE TABLE IF NOT EXISTS prop_ledger (
   id               INTEGER PRIMARY KEY AUTOINCREMENT,

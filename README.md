@@ -42,7 +42,7 @@ AIGC漫剧自动化/
 │       ├── eval_runner/       评测套件与回归门（cases.json）
 │       ├── mcp_server/        把平台能力暴露成 MCP 工具（stdio JSON-RPC）
 │       └── requirements.txt
-├── db/schema.sql              25 张表（24 张原设计 + projects）+ 触发器 + 价表种子
+├── db/schema.sql              26 张表（24 张原设计 + projects + asset_review）+ 触发器 + 价表种子
 ├── skills/L1/                 规则块（带 YAML front-matter）
 ├── docs/PLAN.md               分期规划、口径、与原资料的差异清单
 ├── docs/proto/                原型参考截图与主题实物页

@@ -165,4 +165,30 @@ public class RunRepository {
                         rs.getString("ref_uri"), rs.getInt("version"), rs.getString("content_fp")),
                 stepId).stream().findFirst();
     }
+
+    // ---------- 人物外观审查 ----------
+
+    public record ReviewRow(String anchorCode, int revisionNo, String decision, String comment, String createTime) {
+    }
+
+    /** 同一角色同一轮只允许一条审查结论。 */
+    public void insertAssetReview(long runId, String anchorCode, int revisionNo,
+                                  String decision, String comment) {
+        jdbc.update("INSERT INTO asset_review(run_id, anchor_code, revision_no, decision, comment) "
+                        + "VALUES(?,?,?,?,?) ON CONFLICT(run_id, anchor_code, revision_no) DO UPDATE SET "
+                        + "decision=excluded.decision, comment=excluded.comment, create_time=CURRENT_TIMESTAMP",
+                runId, anchorCode, revisionNo, decision, comment);
+    }
+
+    /**
+     * 取某一轮的审查结论。
+     * 不跨轮沿用：定妆图重出后，角色可能已经变了，旧结论不能代表这一轮。
+     */
+    public List<ReviewRow> reviewsAtRevision(long runId, int revisionNo) {
+        return jdbc.query("SELECT anchor_code, revision_no, decision, comment, create_time FROM asset_review "
+                        + "WHERE run_id=? AND revision_no=? ORDER BY anchor_code",
+                (rs, i) -> new ReviewRow(rs.getString("anchor_code"), rs.getInt("revision_no"),
+                        rs.getString("decision"), rs.getString("comment"), rs.getString("create_time")),
+                runId, revisionNo);
+    }
 }

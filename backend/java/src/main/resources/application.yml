@@ -41,6 +41,9 @@ comic:
       deepseek-base-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com}
     revision:
       max-rounds: 2
+    # 产物目录：agent-runtime 把 JSON 写在这里，控制面只读来展示人物外观等产物内容
+    artifacts:
+      dir: ${ARTIFACTS_DIR:../../.artifacts}
 
 logging:
   level:
