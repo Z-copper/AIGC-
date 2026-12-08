@@ -92,7 +92,9 @@ def build_graph(assembler: Assembler, llm: LlmProvider, out_dir, max_revision: i
         note = render_review_note(review, mechanical_ok=True)
         if review is not None:
             note = note + f"（消耗 {review.get('tokensOut', 0)} tok）"
-        return {"review_note": note}
+        # 语义评审结论并回 judge_summary：不并回去，用户在页面与审计里看不到评审意见
+        return {"review_note": note,
+                "judge_summary": state.get("judge_summary", "") + "；" + note}
 
     def reviser_node(state: State) -> State:
         rev = state["revision"] + 1

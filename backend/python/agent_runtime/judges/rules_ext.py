@@ -344,8 +344,10 @@ def rule_prem_dilemma_urgent(payload: dict) -> JudgeResult:
 
 
 def rule_out_acts_three(payload: dict) -> JudgeResult:
+    """幕数下限对齐契约（min 3）：三幕是主流，四幕五幕也合法——真实模型
+    产出过高质量四幕被 ==3 误杀转人工，写死等于把契约否了。"""
     n = len(payload.get("acts") or [])
-    return _r("out.acts_three", n == 3 or n == 0, f"幕数 {n} 不是三幕结构", sev="BLOCK")
+    return _r("out.acts_three", n >= 3 or n == 0, f"幕数 {n} 不足三幕", sev="BLOCK")
 
 
 def rule_out_acts_order(payload: dict) -> JudgeResult:
@@ -1103,7 +1105,7 @@ EXTRA_RULE_META = _meta([
     ("prem.twist_not_dilemma", "STORY", "WARN", "", "反转另写，别与困境重复"),
     ("prem.dilemma_urgent", "STORY", "WARN", "", "困境加时钟（七天/只剩/必须），没有紧迫感没人追更"),
     ("prem.tone_fit", "STORY", "WARN", "", "题材与基调换一个搭配，甜宠配压抑是自相矛盾"),
-    ("out.acts_three", "STORY", "BLOCK", "", "改成标准三幕"),
+    ("out.acts_three", "STORY", "BLOCK", "", "至少三幕；少于三幕没有建置-对抗-解决的空间"),
     ("out.acts_order", "STORY", "BLOCK", "", "幕号按 1/2/3 排"),
     ("out.turning_distinct", "STORY", "BLOCK", "", "每幕转折写不同事件"),
     ("out.act1_shorter", "STORY", "WARN", "", "第一幕铺陈砍到第二幕以内"),
