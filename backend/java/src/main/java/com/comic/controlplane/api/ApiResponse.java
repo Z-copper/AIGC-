@@ -42,4 +42,15 @@ public record ApiResponse(int code, String msg, Object data) {
 
     public record ArtifactView(String stepKey, String type, String refUri, int version) {
     }
+
+    /**
+     * 项目卡片：项目本身 + 它最新那次运行的进度与花费。
+     * displayStatus 是给人看的三态（草稿 / 制作中 / 已完成），由运行状态推导，不额外存库。
+     */
+    public record ProjectView(long id, String name, String topic, String genre, String artStyle,
+                              int episodeCount, int budgetPerEpisode, String coverRef,
+                              String displayStatus, String runNo, String stage, String runStatus,
+                              int stepsDone, int stepsTotal, int spentCredit, int budgetCredit,
+                              String updated) {
+    }
 }

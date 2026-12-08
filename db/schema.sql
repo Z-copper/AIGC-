@@ -490,9 +490,23 @@ END;
 
 -- =====================================================================
 -- 种子数据：价表（Mock 单价，第二期接真平台后按真实价表覆盖）
+-- 控制面每次启动都会跑本脚本，所以这里必须幂等：同 provider+channel+unit 只插一次。
 -- =====================================================================
-INSERT INTO price_table(provider, channel, unit, credit_per_unit, effective_from) VALUES
-  ('gpt-image',  'IMAGE', '张', 12.0, '2026-01-01 00:00:00'),
-  ('seedance',   'VIDEO', '秒', 3.0,  '2026-01-01 00:00:00'),
-  ('mock-image', 'IMAGE', '张', 0.0,  '2026-01-01 00:00:00'),
-  ('mock-video', 'VIDEO', '秒', 0.0,  '2026-01-01 00:00:00');
+INSERT INTO price_table(provider, channel, unit, credit_per_unit, effective_from)
+SELECT provider, channel, unit, credit, eff FROM (
+  SELECT 'gpt-image'  AS provider, 'IMAGE' AS channel, '张' AS unit, 12.0 AS credit, '2026-01-01 00:00:00' AS eff
+  UNION ALL SELECT 'seedance',   'VIDEO', '秒', 3.0,  '2026-01-01 00:00:00'
+  UNION ALL SELECT 'mock-image', 'IMAGE', '张', 0.0,  '2026-01-01 00:00:00'
+  UNION ALL SELECT 'mock-video', 'VIDEO', '秒', 0.0,  '2026-01-01 00:00:00'
+) AS seed
+WHERE NOT EXISTS (
+  SELECT 1 FROM price_table p
+  WHERE p.provider = seed.provider AND p.channel = seed.channel AND p.unit = seed.unit
+);
+
+-- =====================================================================
+-- 种子数据：示例项目（id=1，与历史 wf_run.project_id 对应）
+-- 项目库页第一次打开时不该是空的，给一条可点的演示项目。
+-- =====================================================================
+INSERT OR IGNORE INTO projects(id, project_name, topic, genre, art_style, episode_count, budget_per_episode)
+VALUES (1, '深夜便利店', '都市奇幻 · 凌晨三点收到一条会应验的预言短信', '都市奇幻', 'ANIME', 12, 600);

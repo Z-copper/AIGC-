@@ -20,7 +20,7 @@ AIGC漫剧自动化/
 ├── backend/
 │   ├── java/                  Java 后端：工作流控制面（Spring Boot 3.3 / Java 17）
 │   │   ├── src/main/java/com/comic/controlplane/
-│   │   │   ├── api/           5 个对外接口 + 派发器 + 业务编排
+│   │   │   ├── api/           对外接口 + 派发器 + 调度器 + 业务编排
 │   │   │   ├── state/         7 态状态机 + 事件类型
 │   │   │   ├── dag/           DAG 节点与注册表
 │   │   │   ├── envelope/      任务信封 / 结果信封 / 产物引用
@@ -78,20 +78,27 @@ scripts\start.bat            # Windows（每个服务一个窗口）
 ## 跑一遍最小链路
 
 ```bash
-# 1. 建运行（按 DAG 展开环节）
+# 1. 建项目（项目库页读的就是这里）
+curl -X POST localhost:8080/api/projects -H "Content-Type: application/json" \
+  -d '{"name":"深夜便利店","topic":"都市奇幻·凌晨三点的预言短信","episodeCount":12,"budgetPerEpisode":600}'
+
+# 2. 建运行：会自动开跑，一路跑到第一道人工门，不用再手动派发
 curl -X POST localhost:8080/api/runs -H "Content-Type: application/json" \
-  -d '{"stage":"MARKET","projectId":1,"budgetCredit":600}'
+  -d '{"stage":"STORY","projectId":1,"budgetCredit":600}'
 
-# 2. 派发（会一路跑到人工门停下）
-curl -X POST localhost:8080/api/runs/<runNo>/dispatch
+# 3. 看跑到哪了（建完等 5 秒左右）
+curl localhost:8080/api/runs/<runNo>
 
-# 3. 看时间线
-curl localhost:8080/api/runs/<runNo>/timeline
-
-# 4. 人工门放行
-curl -X POST localhost:8080/api/runs/<runNo>/gates/market.report/decision \
+# 4. 人工门放行：放行后自动续跑到下一道门，也不用再派发
+curl -X POST localhost:8080/api/runs/<runNo>/gates/story.outline/decision \
   -H "Content-Type: application/json" -d '{"decision":"APPROVE","comment":"可以"}'
+
+# 5. 项目库：进度、环节数、花费都来自数据库
+curl localhost:8080/api/projects
 ```
+
+自动推进有三个触发点：**建运行、人工门决策、调高预算**。其余情况（比如服务重启后想接着跑）
+调一次 `POST /api/runs/{runNo}/dispatch` 即可，它同样会一路跑到停下的原因出现为止。
 
 ## 自检
 

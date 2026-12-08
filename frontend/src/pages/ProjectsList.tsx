@@ -1,62 +1,74 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import PageShell from '../components/PageShell'
-import { TOTAL_GATES, TOTAL_STEPS } from '../lib/constants'
+import { api, type ProjectView } from '../api/client'
+import { TOTAL_GATES } from '../lib/constants'
 
-type Project = {
-  id: number
-  name: string
-  topic: string
-  eps: number
-  done: number
-  status: '制作中' | '已完成' | '草稿'
-  spent: number
-  cap: number
-  shots: number
-  score: number
-  updated: string
-}
+type TabKey = 'ALL' | ProjectView['displayStatus']
 
-const PROJECTS: Project[] = [
-  { id: 1, name: '深夜便利店', topic: '都市奇幻 · 悬疑', eps: 12, done: 3, status: '制作中', spent: 246, cap: 600, shots: 15, score: 78, updated: '12-08' },
-  { id: 2, name: '最后一个快递', topic: '都市奇谈 · 温情', eps: 8, done: 8, status: '已完成', spent: 588, cap: 600, shots: 12, score: 84, updated: '12-06' },
-  { id: 3, name: '镜中人', topic: '校园怪谈 · 恐怖', eps: 6, done: 0, status: '草稿', spent: 0, cap: 400, shots: 0, score: 0, updated: '12-05' },
-]
-
-const TABS: Array<{ key: 'ALL' | Project['status']; label: string }> = [
+const TABS: Array<{ key: TabKey; label: string }> = [
   { key: 'ALL', label: '全部' },
   { key: '制作中', label: '制作中' },
   { key: '已完成', label: '已完成' },
   { key: '草稿', label: '草稿' },
 ]
 
-const BADGE: Record<Project['status'], string> = {
+const BADGE: Record<ProjectView['displayStatus'], string> = {
   已完成: 'ok',
   制作中: 'warn',
   草稿: 'mute',
 }
 
+/** 阶段中文名，角标上用。没有运行就不显示。 */
+const STAGE_LABEL: Record<string, string> = {
+  MARKET: '市场分析',
+  STORY: '故事开发',
+  BOARD: '分镜资产',
+  MEDIA: '媒体生成',
+}
+
 export default function ProjectsList() {
   const nav = useNavigate()
-  const [tab, setTab] = useState<'ALL' | Project['status']>('ALL')
+  const [tab, setTab] = useState<TabKey>('ALL')
+  const [items, setItems] = useState<ProjectView[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let alive = true
+    api
+      .projects()
+      .then((list) => {
+        if (alive) setItems(list)
+      })
+      .catch((e: unknown) => {
+        if (alive) setError(e instanceof Error ? e.message : '读取项目失败')
+      })
+      .finally(() => {
+        if (alive) setLoading(false)
+      })
+    return () => {
+      alive = false
+    }
+  }, [])
 
   const counts = useMemo(
     () => ({
-      ALL: PROJECTS.length,
-      制作中: PROJECTS.filter((p) => p.status === '制作中').length,
-      已完成: PROJECTS.filter((p) => p.status === '已完成').length,
-      草稿: PROJECTS.filter((p) => p.status === '草稿').length,
+      ALL: items.length,
+      制作中: items.filter((p) => p.displayStatus === '制作中').length,
+      已完成: items.filter((p) => p.displayStatus === '已完成').length,
+      草稿: items.filter((p) => p.displayStatus === '草稿').length,
     }),
-    [],
+    [items],
   )
 
-  const list = tab === 'ALL' ? PROJECTS : PROJECTS.filter((p) => p.status === tab)
+  const list = tab === 'ALL' ? items : items.filter((p) => p.displayStatus === tab)
 
   return (
     <PageShell
       eyebrow="FILMOGRAPHY · 项目库"
       title="我的项目"
-      sub={`管理和追踪你的 AI 漫剧创作 · 每集 ${TOTAL_STEPS} 环节 / ${TOTAL_GATES} 道人工确认`}
+      sub={`管理和追踪你的 AI 漫剧创作 · 全流程 ${TOTAL_GATES} 道人工确认`}
       right={
         <>
           <Link to="/admin/evals" className="btn sm">评测与对账</Link>
@@ -67,48 +79,79 @@ export default function ProjectsList() {
       <div className="filterbar">
         <span className="cap">FILTER</span>
         {TABS.map((t) => (
-          <button
-            key={t.key}
-            className={`ftab ${tab === t.key ? 'on' : ''}`}
-            onClick={() => setTab(t.key)}
-          >
+          <button key={t.key} className={`ftab ${tab === t.key ? 'on' : ''}`} onClick={() => setTab(t.key)}>
             {t.label}
             <span className="n">{String(counts[t.key]).padStart(2, '0')}</span>
           </button>
         ))}
       </div>
 
-      <div className="cardgrid">
-        {list.map((p) => (
-          <div key={p.id} className="card" style={{ padding: 'var(--s-3)', cursor: 'pointer' }}>
-            <Link to={`/runs/R-DEMO-${p.id}/workbench`} style={{ textDecoration: 'none', color: 'inherit' }}>
-              <div className="cover">
-                <div className="ph">{p.shots ? `第 1 集首帧` : '尚未出片'}</div>
-                <span className={`badge ${BADGE[p.status]}`}>{p.status}</span>
-                <span className="shots">{p.shots} 镜</span>
-                {p.status === '制作中' ? <div className="play">Live Preview</div> : null}
-              </div>
-
-              <div style={{ padding: 'var(--s-3) var(--s-2) 0' }}>
-                <div className="t-16" style={{ lineHeight: 1.35 }}>{p.name}</div>
-                <div className="t-11" style={{ marginTop: 2 }}>
-                  S {String(p.id).padStart(3, '0')} · {p.updated} · {p.topic}
-                </div>
-
-                <div className="bar" style={{ marginTop: 'var(--s-3)' }}>
-                  <i style={{ width: `${Math.round((p.done / p.eps) * 100)}%` }} />
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 'var(--s-2)' }}>
-                  <span className="t-11">
-                    已出 {p.done}/{p.eps} 集 · 花费 {p.spent}/{p.cap}
-                  </span>
-                  <span className="score">{p.score ? `SCORE ${p.score}/100` : 'SCORE —'}</span>
-                </div>
-              </div>
-            </Link>
+      {error ? (
+        <div className="card" style={{ padding: 'var(--s-4)', color: 'var(--danger)' }}>
+          控制面连不上：{error}
+          <div className="t-11" style={{ marginTop: 6 }}>
+            确认 http://localhost:8080 已启动，或刷新重试。
           </div>
-        ))}
+        </div>
+      ) : null}
+
+      <div className="cardgrid">
+        {loading ? (
+          <div className="card" style={{ padding: 'var(--s-4)', color: 'var(--text-3)' }}>读取中…</div>
+        ) : null}
+
+        {!loading && !error && list.length === 0 ? (
+          <div className="card" style={{ padding: 'var(--s-5)', color: 'var(--text-3)' }}>
+            还没有项目。点右边「＋ 新建创作」开一个。
+          </div>
+        ) : null}
+
+        {list.map((p) => {
+          const target = p.runNo ? `/runs/${p.runNo}/workbench` : '/projects/new'
+          const pct = p.stepsTotal > 0 ? Math.round((p.stepsDone / p.stepsTotal) * 100) : 0
+          return (
+            <div key={p.id} className="card" style={{ padding: 'var(--s-3)', cursor: 'pointer' }}>
+              <Link to={target} style={{ textDecoration: 'none', color: 'inherit' }}>
+                <div className="cover">
+                  <div className="ph">{p.runNo ? `${STAGE_LABEL[p.stage] ?? p.stage} · 第 1 集` : '尚未开跑'}</div>
+                  <span className={`badge ${BADGE[p.displayStatus] ?? 'mute'}`}>{p.displayStatus}</span>
+                  <span className="shots">
+                    {p.runNo ? `${p.stepsDone}/${p.stepsTotal} 环节` : '—'}
+                  </span>
+                  {p.displayStatus === '制作中' ? <div className="play">In Progress</div> : null}
+                </div>
+
+                <div style={{ padding: 'var(--s-3) var(--s-2) 0' }}>
+                  <div className="t-16" style={{ lineHeight: 1.35 }}>{p.name}</div>
+                  <div className="t-11" style={{ marginTop: 2 }}>
+                    S {String(p.id).padStart(3, '0')} · {p.updated} · {p.topic}
+                  </div>
+
+                  <div className="bar" style={{ marginTop: 'var(--s-3)' }}>
+                    <i style={{ width: `${pct}%` }} />
+                  </div>
+
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'baseline',
+                      justifyContent: 'space-between',
+                      marginTop: 'var(--s-2)',
+                      gap: 'var(--s-2)',
+                    }}
+                  >
+                    <span className="t-11">
+                      {p.episodeCount} 集 · 花费 {p.spentCredit}/{p.budgetCredit || p.budgetPerEpisode}
+                    </span>
+                    <span className="t-11" style={{ color: 'var(--accent)', fontFamily: 'var(--font-mono, monospace)' }}>
+                      {p.runNo ? p.runNo.slice(-4) : '未开跑'}
+                    </span>
+                  </div>
+                </div>
+              </Link>
+            </div>
+          )
+        })}
 
         <div
           className="card"

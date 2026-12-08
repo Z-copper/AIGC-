@@ -17,9 +17,11 @@ import java.util.Map;
 public class RunController {
 
     private final RunService service;
+    private final RunScheduler scheduler;
 
-    public RunController(RunService service) {
+    public RunController(RunService service, RunScheduler scheduler) {
         this.service = service;
+        this.scheduler = scheduler;
     }
 
     public record CreateRunRequest(String stage, Long projectId, Integer budgetCredit) {
@@ -28,12 +30,15 @@ public class RunController {
     public record GateDecisionRequest(String decision, String comment) {
     }
 
+    /** 建运行后自动开跑，不用再点一次派发。 */
     @PostMapping("/runs")
     public ApiResponse createRun(@RequestBody CreateRunRequest body) {
         String stage = body.stage() == null ? "" : body.stage();
         long projectId = body.projectId() == null ? 1L : body.projectId();
         int budget = body.budgetCredit() == null ? 600 : body.budgetCredit();
-        return ApiResponse.ok(service.create(stage, projectId, budget));
+        ApiResponse.CreateRunData data = service.create(stage, projectId, budget);
+        scheduler.trigger(data.runNo());
+        return ApiResponse.ok(data);
     }
 
     @PostMapping("/runs/{runNo}/dispatch")
@@ -41,10 +46,13 @@ public class RunController {
         return ApiResponse.ok(service.dispatch(runNo));
     }
 
+    /** 门决策后自动续跑：放行和打回都要往下走，打回是重跑当前环节。 */
     @PostMapping("/runs/{runNo}/gates/{stepKey}/decision")
     public ApiResponse decide(@PathVariable String runNo, @PathVariable String stepKey,
                               @RequestBody GateDecisionRequest body) {
-        return ApiResponse.ok(service.decide(runNo, stepKey, body.decision(), body.comment()));
+        ApiResponse.GateData data = service.decide(runNo, stepKey, body.decision(), body.comment());
+        scheduler.trigger(runNo);
+        return ApiResponse.ok(data);
     }
 
     @GetMapping("/runs/{runNo}/timeline")
@@ -70,7 +78,9 @@ public class RunController {
     @PostMapping("/runs/{runNo}/budget")
     public ApiResponse raiseBudget(@PathVariable String runNo, @RequestBody RaiseBudgetRequest body) {
         int limit = body.limitCredit() == null ? 0 : body.limitCredit();
-        return ApiResponse.ok(service.raiseBudget(runNo, limit));
+        var data = service.raiseBudget(runNo, limit);
+        scheduler.trigger(runNo);
+        return ApiResponse.ok(data);
     }
 
     @GetMapping("/meta")

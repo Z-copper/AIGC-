@@ -68,7 +68,39 @@ export type BudgetView = {
   brake: string
 }
 
+/** 项目卡片：项目配置 + 它最新那次运行的进度与花费（后端拼好，前端不推算） */
+export type ProjectView = {
+  id: number
+  name: string
+  topic: string
+  genre: string
+  artStyle: string
+  episodeCount: number
+  budgetPerEpisode: number
+  coverRef: string
+  displayStatus: '草稿' | '制作中' | '已完成'
+  runNo: string
+  stage: string
+  runStatus: string
+  stepsDone: number
+  stepsTotal: number
+  spentCredit: number
+  budgetCredit: number
+  updated: string
+}
+
 export const api = {
+  projects: () => request<ProjectView[]>('/api/projects'),
+
+  createProject: (body: {
+    name: string
+    topic: string
+    genre?: string
+    artStyle?: string
+    episodeCount?: number
+    budgetPerEpisode?: number
+  }) => request<ProjectView>('/api/projects', { method: 'POST', body: JSON.stringify(body) }),
+
   createRun: (body: { stage?: string; projectId?: number; budgetCredit?: number }) =>
     request<RunDetail>('/api/runs', { method: 'POST', body: JSON.stringify(body) }),
 

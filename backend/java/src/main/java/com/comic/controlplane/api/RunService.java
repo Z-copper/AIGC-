@@ -14,8 +14,11 @@ import com.comic.controlplane.state.EventType;
 import com.comic.controlplane.state.Stage;
 import com.comic.controlplane.state.StateMachine;
 import com.comic.controlplane.state.StepState;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -32,6 +35,8 @@ import java.util.Optional;
 @Service
 public class RunService {
 
+    private static final Logger log = LoggerFactory.getLogger(RunService.class);
+
     private final RunRepository repo;
     private final DagRegistry registry;
     private final AgentDispatcher dispatcher;
@@ -39,6 +44,7 @@ public class RunService {
     private final CastService castService;
     private final BudgetService budgetService;
     private final MediaGatewayClient gateway;
+    private final TransactionTemplate tx;
 
     /** 单集镜数与单镜秒数：先用固定值，第二期改成从分镜稿读真实值。 */
     private static final int SHOTS_PER_EPISODE = 14;
@@ -47,7 +53,7 @@ public class RunService {
 
     public RunService(RunRepository repo, DagRegistry registry, AgentDispatcher dispatcher,
                       ControlPlaneProperties props, CastService castService,
-                      BudgetService budgetService, MediaGatewayClient gateway) {
+                      BudgetService budgetService, MediaGatewayClient gateway, TransactionTemplate tx) {
         this.repo = repo;
         this.registry = registry;
         this.dispatcher = dispatcher;
@@ -55,6 +61,7 @@ public class RunService {
         this.castService = castService;
         this.budgetService = budgetService;
         this.gateway = gateway;
+        this.tx = tx;
     }
 
     public int totalNodes() {
@@ -100,7 +107,13 @@ public class RunService {
 
     // ---------------------------------------------------------------- 派发
 
-    @Transactional
+    /**
+     * 派发：连续执行所有 READY 环节，跑到没人可跑为止（遇人工门 / 预算刹车 / 失败 / 全部完成）。
+     *
+     * 这里故意不开整体事务，改成「一个环节一个事务」。原因：每个环节都要拉一次 Python 子进程，
+     * 把整条链包在一个事务里会长时间占住唯一的 SQLite 连接，前端查询全被堵住。
+     * 代价是「跑一半崩了」会留下半条链——靠 recoverStranded 兜底。
+     */
     public ApiResponse.DispatchData dispatch(String runNo) {
         RunRepository.RunRow run = mustFindRun(runNo);
         Stage stage = Stage.valueOf(run.stage());
@@ -109,25 +122,16 @@ public class RunService {
 
         // 上次派发没等到回执（进程被杀 / 超时）的环节，会一直停在 RUNNING。
         // 在这里捡回来重新执行；幂等键不变，重跑仍按同一个 taskId 记账。
-        int recovered = recoverStranded(run);
+        int recovered = tx.execute(s -> recoverStranded(run));
         if (recovered > 0) {
-            System.out.println("[control-plane] 捡回 " + recovered + " 个停在 RUNNING 的环节: " + runNo);
+            log.info("[control-plane] 捡回 {} 个停在 RUNNING 的环节: {}", recovered, runNo);
         }
 
         // 失败过的环节，下一次派发时重试（每次 +1 轮）
-        for (RunRepository.StepRow step : repo.listSteps(run.id())) {
-            if (StepState.FAILED.name().equals(step.state()) && step.revisionNo() < maxRounds) {
-                String key = step.idempotencyKey() == null ? "-" : step.idempotencyKey();
-                String taskId = key.startsWith("t-") ? key : "t-" + key.substring(Math.max(0, key.length() - 16));
-                repo.appendEvent(run.id(), step.id(), EventType.RETRY.name(), taskId,
-                        AgentDispatcher.fingerprint(key + "|retry|" + step.revisionNo()), null);
-                repo.updateStep(step.id(), StepState.READY.name(), step.revisionNo() + 1, key);
-            }
-        }
+        tx.executeWithoutResult(s -> retryFailed(run, maxRounds));
+        tx.executeWithoutResult(s -> promote(run, dag));
 
-        promote(run, dag);
         int dispatched = 0;
-
         for (int guard = 0; guard < 200; guard++) {
             List<RunRepository.StepRow> ready = repo.listSteps(run.id()).stream()
                     .filter(s -> StepState.READY.name().equals(s.state()))
@@ -140,10 +144,18 @@ public class RunService {
                 if (fresh == null || !StepState.READY.name().equals(fresh.state())) {
                     continue;
                 }
-                execute(run, dag, fresh, maxRounds);
+                try {
+                    tx.executeWithoutResult(s -> execute(run, dag, fresh, maxRounds));
+                } catch (ApiError e) {
+                    // 预算不够：环节事务已回滚，刹车状态跟着没了，得单独补一刀再往上抛
+                    if (e.getMessage() != null && e.getMessage().contains("预算")) {
+                        budgetService.brakeNow(run.id());
+                    }
+                    throw e;
+                }
                 dispatched++;
             }
-            promote(run, dag);
+            tx.executeWithoutResult(s -> promote(run, dag));
         }
 
         List<RunRepository.StepRow> steps = repo.listSteps(run.id());
@@ -153,6 +165,19 @@ public class RunService {
         Map<String, String> states = new LinkedHashMap<>();
         steps.forEach(s -> states.put(s.stepKey(), s.state()));
         return new ApiResponse.DispatchData(runNo, status, dispatched, next(steps), states);
+    }
+
+    /** 失败过的环节退回 READY，轮次 +1。 */
+    private void retryFailed(RunRepository.RunRow run, int maxRounds) {
+        for (RunRepository.StepRow step : repo.listSteps(run.id())) {
+            if (StepState.FAILED.name().equals(step.state()) && step.revisionNo() < maxRounds) {
+                String key = step.idempotencyKey() == null ? "-" : step.idempotencyKey();
+                String taskId = key.startsWith("t-") ? key : "t-" + key.substring(Math.max(0, key.length() - 16));
+                repo.appendEvent(run.id(), step.id(), EventType.RETRY.name(), taskId,
+                        AgentDispatcher.fingerprint(key + "|retry|" + step.revisionNo()), null);
+                repo.updateStep(step.id(), StepState.READY.name(), step.revisionNo() + 1, key);
+            }
+        }
     }
 
     /**
@@ -171,6 +196,16 @@ public class RunService {
                     ? AgentDispatcher.fingerprint(run.runNo() + "|" + step.stepKey() + "|" + step.revisionNo())
                     : step.idempotencyKey();
             String taskId = "t-" + key.substring(0, 16);
+
+            // 上次的预占没结算就挂在那里，直接重跑会二次预占。先把旧的释放掉。
+            int outstanding = outstandingReserve(run.id(), step.stepKey());
+            if (outstanding > 0) {
+                budgetService.release(run.id(), outstanding);
+                repo.appendEvent(run.id(), step.id(), EventType.BUDGET_RELEASE.name(), taskId,
+                        AgentDispatcher.fingerprint(taskId + "|recover-release|" + outstanding),
+                        "上次预占未结算，恢复时释放 " + outstanding + " 积分");
+            }
+
             String fp = AgentDispatcher.fingerprint(key + "|recover|" + step.revisionNo());
             if (!repo.eventExists(taskId, EventType.RECOVER.name(), fp)) {
                 repo.appendEvent(run.id(), step.id(), EventType.RECOVER.name(), taskId, fp,
@@ -180,6 +215,42 @@ public class RunService {
             recovered++;
         }
         return recovered;
+    }
+
+    /**
+     * 该环节还挂着多少未结算的预占。
+     * 口径：按顺序扫这个环节的事件，BUDGET_RESERVE 累加，遇到 COMMIT / RELEASE 就清零。
+     */
+    private int outstandingReserve(long runId, String stepKey) {
+        int pending = 0;
+        for (RunRepository.EventRow e : repo.listEvents(runId, 0)) {
+            if (!stepKey.equals(e.stepKey())) {
+                continue;
+            }
+            if (EventType.BUDGET_RESERVE.name().equals(e.type())) {
+                pending += firstNumber(e.remark());
+            } else if (EventType.BUDGET_COMMIT.name().equals(e.type())
+                    || EventType.BUDGET_RELEASE.name().equals(e.type())) {
+                pending = 0;
+            }
+        }
+        return Math.max(0, pending);
+    }
+
+    /** 从「预占 64 积分（样片 2 镜）」这种备注里取第一个数字。 */
+    private static int firstNumber(String text) {
+        if (text == null || text.isBlank()) {
+            return 0;
+        }
+        int i = 0;
+        while (i < text.length() && !Character.isDigit(text.charAt(i))) {
+            i++;
+        }
+        int j = i;
+        while (j < text.length() && Character.isDigit(text.charAt(j))) {
+            j++;
+        }
+        return i == j ? 0 : Integer.parseInt(text.substring(i, j));
     }
 
     private void execute(RunRepository.RunRow run, StageDag dag, RunRepository.StepRow step, int maxRounds) {
@@ -206,13 +277,16 @@ public class RunService {
                     AgentDispatcher.fingerprint(taskId + "|reserve|" + reserved),
                     "预占 " + reserved + " 积分" + (plan.note().isBlank() ? "" : "（" + plan.note() + "）"));
         }
-        int actual = 0;
+        // 非媒体环节没有网关账单，按 DAG 定额实扣；媒体环节用网关返回的实扣额覆盖。
+        // 之前这里写死 0，导致文本环节「预占 2、实扣 0」，跑了半天花费一直是 0。
+        int actual = reserved;
         try {
             if (plan.gatewayCall() != null) {
                 actual = gateway.generate(run.runNo(), plan.gatewayCall().channel(),
                         plan.gatewayCall().count(), plan.gatewayCall().totalSeconds());
             }
         } catch (RuntimeException e) {
+            actual = 0;
             budgetService.release(run.id(), reserved);
             repo.appendEvent(run.id(), step.id(), EventType.BUDGET_RELEASE.name(), taskId,
                     AgentDispatcher.fingerprint(taskId + "|release|" + reserved), "网关下单失败，释放预占");

@@ -29,6 +29,11 @@ export default function Workbench() {
 
   useEffect(() => {
     void load()
+    // 调度器在后台推进，页面靠轮询跟上；停下来（门/完成/刹车）也照轮询，代价很小
+    const timer = setInterval(() => {
+      void load()
+    }, 2500)
+    return () => clearInterval(timer)
   }, [load])
 
   const gate = run.steps.find((s) => s.state === 'WAITING_GATE')
@@ -67,7 +72,13 @@ export default function Workbench() {
       active={run.stage}
       right={
         <>
-          {live ? <span className="chip ok">已连控制面</span> : <span className="chip mute">占位数据</span>}
+          {live ? (
+            <span className={run.status === 'RUNNING' ? 'chip warn' : 'chip ok'}>
+              {run.status === 'RUNNING' ? '推进中' : '已连控制面'}
+            </span>
+          ) : (
+            <span className="chip mute">占位数据</span>
+          )}
           <span className="chip info">{run.runNo || runNo}</span>
           <button className="btn primary sm" onClick={dispatch}>继续跑</button>
         </>

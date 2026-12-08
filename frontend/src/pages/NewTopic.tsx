@@ -19,7 +19,15 @@ export default function NewTopic() {
     setBusy(true)
     setErr('')
     try {
-      const run = await api.createRun({ stage: 'MARKET', projectId: 1, budgetCredit: budget })
+      // 先落项目，再开运行：项目库要有这一条，否则跑完在列表里找不到
+      const project = await api.createProject({
+        name: topic.trim().slice(0, 24) || '未命名项目',
+        topic: topic.trim(),
+        genre,
+        episodeCount: eps,
+        budgetPerEpisode: budget,
+      })
+      const run = await api.createRun({ stage: 'MARKET', projectId: project.id, budgetCredit: budget })
       nav(`/runs/${run.runNo}/workbench`)
     } catch (e) {
       setErr((e as Error).message)
@@ -66,8 +74,8 @@ export default function NewTopic() {
           </div>
           {err ? <div className="t-12" style={{ color: 'var(--danger)' }}>创建失败：{err}</div> : null}
           <div style={{ display: 'flex', gap: 'var(--s-3)' }}>
-            <button className="btn primary" onClick={create} disabled={busy}>
-              {busy ? '正在建运行…' : '创建并开始市场分析'}
+            <button className="btn primary" onClick={create} disabled={busy || !topic.trim()}>
+              {busy ? '正在建项目…' : '创建项目并开始市场分析'}
             </button>
             <button className="btn" onClick={() => nav('/projects')}>取消</button>
           </div>

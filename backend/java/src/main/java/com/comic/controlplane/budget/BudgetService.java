@@ -4,6 +4,7 @@ import com.comic.controlplane.api.ApiError;
 import com.comic.controlplane.repo.RunRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 预算令牌：预占 → 实扣 → 释放。
@@ -21,9 +22,11 @@ public class BudgetService {
     private static final int RETRIES = 3;
 
     private final RunRepository repo;
+    private final TransactionTemplate tx;
 
-    public BudgetService(RunRepository repo) {
+    public BudgetService(RunRepository repo, TransactionTemplate tx) {
         this.repo = repo;
+        this.tx = tx;
     }
 
     public record Budget(int limit, int reserved, int actual, String brake) {
@@ -105,5 +108,16 @@ public class BudgetService {
             repo.setBrake(runId, "OPEN");
         }
         return read(runId);
+    }
+
+    /**
+     * 在独立事务里打刹车。
+     *
+     * 预占失败时 reserve 会先置 BRAKED 再抛 409，但调用方若把整次派发包在事务里，
+     * 异常会把刹车状态一起回滚掉——结果钱不够却显示「没刹车」，下次又硬冲一遍。
+     * 所以由派发方在事务结束后单独调这里补一刀。
+     */
+    public void brakeNow(long runId) {
+        tx.executeWithoutResult(s -> repo.setBrake(runId, "BRAKED"));
     }
 }

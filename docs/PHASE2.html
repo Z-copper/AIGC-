@@ -1,0 +1,495 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>第二期计划书 · AI 漫剧自动化生产平台</title>
+<style>/* =====================================================================
+   视觉唯一来源 —— 全部页面只准用本文件的变量与类，页面里不准写颜色值和字号值。
+   风格基准：青枫 Wind Comic（近黑底 / 金色主色 / 大圆角卡片 / 角标 + SCORE）。
+   只有这一套主题，不写暗色分支。
+   ===================================================================== */
+
+:root {
+  /* 表面 3 档 + 描边 2 档 */
+  --bg: #0a0a0c;
+  --surface: #131417;
+  --surface-2: #191a1e;
+  --surface-3: #22242a;
+  --line: #232529;
+  --line-strong: #33363d;
+
+  /* 文字 3 档 */
+  --text: #f2f3f5;
+  --text-2: #a6a9b1;
+  --text-3: #6d7078;
+  --text-invert: #0a0a0c;
+
+  /* 主色：青枫金 */
+  --accent: #e5b453;
+  --accent-weak: #2b2415;
+
+  /* 状态 4 种 */
+  --success: #3ddc97;
+  --success-weak: #0f2a20;
+  --warning: #e5b453;
+  --warning-weak: #2b2415;
+  --danger: #f4655f;
+  --danger-weak: #2b1517;
+  --info: #63a4ff;
+  --info-weak: #131f30;
+
+  /* 数据色 9 个 */
+  --series-1: #e5b453;
+  --series-2: #3ddc97;
+  --series-3: #ff9d5c;
+  --series-4: #a785ff;
+  --series-5: #f2779a;
+  --series-6: #ffd166;
+  --series-7: #66d9a1;
+  --series-8: #f4655f;
+  --series-9: #8b8f98;
+
+  /* 字号 6 档 + 字重 2 档 */
+  --fs-11: 11px;
+  --fs-12: 12px;
+  --fs-13: 13px;
+  --fs-14: 14px;
+  --fs-16: 16px;
+  --fs-20: 20px;
+  --fs-26: 26px;
+  --fw-regular: 400;
+  --fw-medium: 600;
+
+  /* 间距与圆角 */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 24px;
+  --s-6: 32px;
+  --s-7: 48px;
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-pill: 999px;
+
+  --font: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+  --mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: var(--fs-13);
+  line-height: 1.65;
+  font-weight: var(--fw-regular);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---------- 版式 ---------- */
+.t-26 { font-size: var(--fs-26); font-weight: var(--fw-medium); letter-spacing: -0.2px; }
+.t-20 { font-size: var(--fs-20); font-weight: var(--fw-medium); }
+.t-16 { font-size: var(--fs-16); font-weight: var(--fw-medium); }
+.t-14 { font-size: var(--fs-14); }
+.t-13 { font-size: var(--fs-13); }
+.t-12 { font-size: var(--fs-12); color: var(--text-2); }
+.t-11 { font-size: var(--fs-11); color: var(--text-3); }
+.num { font-size: var(--fs-26); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; color: var(--text); }
+
+/* ---------- 页面骨架：左侧导航 + 主区 ---------- */
+.app { display: grid; grid-template-columns: 196px minmax(0, 1fr); min-height: 100vh; }
+
+.sidebar {
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+  padding: var(--s-4) var(--s-3);
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+}
+.brand { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-2) var(--s-5); }
+.brand .mark {
+  width: 26px; height: 26px; border-radius: var(--r-sm);
+  background: var(--accent); color: var(--text-invert);
+  display: grid; place-items: center;
+  font-weight: var(--fw-medium); font-size: var(--fs-14);
+}
+.brand .name { font-size: var(--fs-14); font-weight: var(--fw-medium); }
+.brand .name span { color: var(--accent); letter-spacing: 1px; }
+
+.navgroup { margin-bottom: var(--s-5); }
+.navgroup > .cap {
+  font-size: var(--fs-11); color: var(--text-3);
+  padding: 0 var(--s-2) var(--s-2);
+  letter-spacing: 0.4px;
+}
+.navitem {
+  display: flex; align-items: center; gap: var(--s-2);
+  padding: 8px var(--s-2);
+  border-radius: var(--r-md);
+  color: var(--text-2);
+  text-decoration: none;
+  font-size: var(--fs-13);
+  border-left: 2px solid transparent;
+}
+.navitem:hover { background: var(--surface-2); color: var(--text); }
+.navitem.on {
+  background: var(--surface-2);
+  color: var(--accent);
+  border-left-color: var(--accent);
+}
+.navitem .ico { width: 14px; text-align: center; color: var(--text-3); font-size: var(--fs-12); }
+.navitem.on .ico { color: var(--accent); }
+.navitem .tail { margin-left: auto; font-size: var(--fs-11); color: var(--text-3); }
+
+/* 主区 */
+.main { min-width: 0; padding: var(--s-5) var(--s-6) var(--s-7); }
+.pagehead { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-4); margin-bottom: var(--s-5); }
+.pagehead .cap { font-size: var(--fs-11); color: var(--accent); letter-spacing: 1.4px; text-transform: uppercase; }
+.pagehead .sub { font-size: var(--fs-12); color: var(--text-2); margin-top: 2px; }
+.pagehead .actions { display: flex; align-items: center; gap: var(--s-2); flex-shrink: 0; }
+
+/* 运行页：主区再分「阶段栏 + 内容 + 检查栏」 */
+.body { display: grid; grid-template-columns: 180px minmax(0, 1fr) 268px; gap: var(--s-5); align-items: start; }
+.body.no-inspect { grid-template-columns: 180px minmax(0, 1fr); }
+.rail { position: sticky; top: var(--s-5); }
+.rail .stage { display: flex; gap: var(--s-2); align-items: flex-start; padding: var(--s-2) 0; }
+.rail .dot { width: 7px; height: 7px; border-radius: 50%; border: 1px solid var(--line-strong); margin-top: 7px; flex: 0 0 7px; }
+.rail .dot.on { background: var(--accent); border-color: var(--accent); }
+.rail .dot.done { background: var(--success); border-color: var(--success); }
+.rail .meta { border-top: 1px solid var(--line); margin-top: var(--s-4); padding-top: var(--s-3); font-size: var(--fs-11); color: var(--text-3); line-height: 2; }
+
+/* ---------- 卡片与面板 ---------- */
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--s-4) var(--s-5); }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--s-4); }
+.inset { background: var(--surface-2); border-radius: var(--r-md); padding: var(--s-3) var(--s-4); }
+
+/* 卡片网格（项目库 / 素材库） */
+.cardgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--s-4); }
+
+/* 封面区：出片前用渐变占位，出片后放首帧 */
+.cover {
+  position: relative;
+  height: 168px;
+  border-radius: var(--r-md);
+  background:
+    radial-gradient(120% 120% at 20% 0%, var(--surface-3) 0%, var(--surface-2) 55%, var(--surface) 100%);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.cover .ph {
+  position: absolute; inset: 0;
+  display: grid; place-items: center;
+  color: var(--text-3); font-size: var(--fs-11);
+}
+.cover .badge {
+  position: absolute; top: var(--s-2); right: var(--s-2);
+  font-size: var(--fs-11); padding: 3px 9px; border-radius: var(--r-pill);
+  background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(4px);
+}
+.cover .badge.ok { color: var(--success); }
+.cover .badge.warn { color: var(--warning); }
+.cover .badge.mute { color: var(--text-2); }
+.cover .badge.bad { color: var(--danger); }
+.cover .shots {
+  position: absolute; left: var(--s-2); bottom: var(--s-2);
+  font-size: var(--fs-11); padding: 3px 9px; border-radius: var(--r-pill);
+  background: rgba(0, 0, 0, 0.55); color: var(--text-2);
+}
+.cover .play {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  color: var(--text-2); font-size: var(--fs-12);
+}
+
+/* ---------- 控件 ---------- */
+.btn {
+  font: inherit; font-size: var(--fs-13);
+  padding: 8px 16px;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-pill);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn:hover { background: var(--surface-3); }
+.btn.primary { color: var(--text-invert); border-color: var(--accent); background: var(--accent); font-weight: var(--fw-medium); }
+.btn.primary:hover { filter: brightness(1.08); }
+.btn.ok { color: var(--success); border-color: var(--success); background: var(--success-weak); }
+.btn.bad { color: var(--danger); border-color: var(--danger); background: var(--danger-weak); }
+.btn.wide { width: 100%; }
+.btn.sm { font-size: var(--fs-12); padding: 5px 12px; }
+
+/* 状态标 */
+.chip { display: inline-flex; align-items: center; font-size: var(--fs-12); padding: 2px 9px; border-radius: var(--r-pill); }
+.chip.ok { color: var(--success); background: var(--success-weak); }
+.chip.warn { color: var(--warning); background: var(--warning-weak); }
+.chip.bad { color: var(--danger); background: var(--danger-weak); }
+.chip.info { color: var(--info); background: var(--info-weak); }
+.chip.mute { color: var(--text-3); background: var(--surface-2); }
+
+/* 筛选标签：选中用金色实底，未选用描边 */
+.filterbar { display: flex; align-items: center; gap: var(--s-2); margin-bottom: var(--s-5); }
+.filterbar .cap { font-size: var(--fs-11); color: var(--text-3); letter-spacing: 1.2px; margin-right: var(--s-2); }
+.ftab {
+  font-size: var(--fs-12); padding: 5px 14px; border-radius: var(--r-pill);
+  border: 1px solid var(--line-strong); background: transparent; color: var(--text-2);
+  cursor: pointer; display: inline-flex; gap: 6px; align-items: center;
+}
+.ftab:hover { border-color: var(--text-3); color: var(--text); }
+.ftab.on { background: var(--accent); border-color: var(--accent); color: var(--text-invert); font-weight: var(--fw-medium); }
+.ftab .n { font-variant-numeric: tabular-nums; opacity: 0.7; }
+
+/* 表单 */
+.field { display: flex; flex-direction: column; gap: var(--s-2); }
+.field label { font-size: var(--fs-12); color: var(--text-2); }
+input, textarea, select {
+  font: inherit; font-size: var(--fs-14); color: var(--text);
+  background: var(--surface-2); border: 1px solid var(--line-strong);
+  border-radius: var(--r-md); padding: 9px 12px; width: 100%;
+}
+input:focus, textarea:focus, select:focus { outline: none; border-color: var(--accent); }
+textarea { resize: vertical; line-height: 1.7; }
+
+/* 分数：右下角金色数字 */
+.score { font-size: var(--fs-11); color: var(--accent); font-variant-numeric: tabular-nums; letter-spacing: 0.4px; }
+
+/* ---------- 镜头表 ---------- */
+.shots { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
+.shots .row {
+  display: grid;
+  grid-template-columns: 44px 56px 52px minmax(0, 1fr) 64px 64px 76px;
+  gap: var(--s-2);
+  padding: 10px var(--s-3);
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-13);
+}
+.shots .row:last-child { border-bottom: 0; }
+.shots .head { font-size: var(--fs-11); color: var(--text-3); background: var(--surface-2); }
+.shots .row.bad { background: var(--danger-weak); }
+.shots .row.active { background: var(--info-weak); }
+.shots .why { display: block; font-size: var(--fs-11); color: var(--danger); margin-top: 2px; }
+.thumb { height: 34px; background: var(--surface-3); border-radius: var(--r-sm); }
+.thumb.empty { background: transparent; border: 1px dashed var(--line-strong); }
+
+/* ---------- 进度条 ---------- */
+.bar { height: 4px; background: var(--surface-3); border-radius: var(--r-pill); overflow: hidden; }
+.bar > i { display: block; height: 4px; background: var(--accent); border-radius: var(--r-pill); }
+</style>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    font-size: var(--fs-14); line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1000px; margin: 0 auto; padding: 44px 32px 72px; }
+  .kicker { font-size: 11px; letter-spacing: .14em; color: var(--accent); }
+  h1 { font-size: 30px; font-weight: var(--fw-medium); margin: 10px 0 8px; letter-spacing: -0.01em; }
+  .lede { color: var(--text-2); font-size: 13px; max-width: 720px; }
+  .lede b { color: var(--text); font-weight: var(--fw-medium); }
+
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 26px 0 8px; }
+  .stat { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 14px 16px; }
+  .stat b { display: block; font-size: 22px; font-weight: var(--fw-medium); color: var(--accent); line-height: 1.3; }
+  .stat span { font-size: 12px; color: var(--text-3); }
+
+  h2 { font-size: 16px; font-weight: var(--fw-medium); margin: 36px 0 6px; display: flex; align-items: center; gap: 9px; }
+  h2 i { width: 3px; height: 15px; background: var(--accent); border-radius: 2px; display: inline-block; }
+  h2 small { font-size: 12px; font-weight: 400; color: var(--text-3); margin-left: auto; }
+  .h2sub { font-size: 12px; color: var(--text-3); margin: 0 0 12px 12px; }
+
+  .item { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 15px 18px; margin-bottom: 9px; }
+  .head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 9px; }
+  .id { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 11px; color: var(--accent); background: var(--accent-weak); padding: 2px 7px; border-radius: 4px; }
+  .name { font-size: 14px; font-weight: var(--fw-medium); }
+  .tag { margin-left: auto; font-size: 11px; color: var(--warning); border: 1px solid var(--line-strong); padding: 2px 9px; border-radius: var(--r-pill); white-space: nowrap; }
+  .tag.auto { color: var(--text-3); }
+  .row { display: grid; grid-template-columns: 44px 1fr; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); }
+  .row:first-of-type { border-top: none; padding-top: 0; }
+  .k { font-size: 11px; color: var(--text-3); padding-top: 2px; }
+  .v { font-size: 13px; color: var(--text-2); line-height: 1.68; }
+  .v b { color: var(--text); font-weight: var(--fw-medium); }
+  .v code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: var(--accent); background: var(--surface-2); padding: 1px 5px; border-radius: 3px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 4px; }
+  th { text-align: left; font-size: 11px; color: var(--text-3); font-weight: 400; padding: 8px 10px; border-bottom: 1px solid var(--line-strong); white-space: nowrap; }
+  td { padding: 9px 10px; border-bottom: 1px solid var(--line); color: var(--text-2); vertical-align: top; line-height: 1.6; }
+  td:first-child { color: var(--text); }
+  td.num { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: var(--accent); white-space: nowrap; }
+
+  .flow { display: flex; align-items: stretch; gap: 8px; flex-wrap: wrap; margin: 10px 0 4px; }
+  .bn { border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: 8px 12px; background: var(--surface-2); font-size: 12px; color: var(--text-2); }
+  .bn b { color: var(--text); font-weight: var(--fw-medium); display: block; font-size: 12px; }
+  .ar { align-self: center; color: var(--accent); font-size: 13px; }
+
+  .note { background: var(--warning-weak); border: 1px solid var(--line-strong); border-radius: var(--r-md); padding: 12px 16px; font-size: 13px; color: var(--text-2); margin-top: 14px; }
+  .note b { color: var(--warning); font-weight: var(--fw-medium); }
+
+  footer { margin-top: 44px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 12px; color: var(--text-3); display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="kicker">PHASE 02 · 计划书</div>
+  <h1>文本内容接真模型</h1>
+  <p class="lede">
+    一句话概括：把 34 个环节里「靠写字」的部分，从占位正文换成真实产出，
+    再用 <b>138 条判据</b>和 <b>254 条样本</b>把它管住。
+    出图出片不在本期，留到第三期。
+  </p>
+
+  <div class="stats">
+    <div class="stat"><b>9 项</b><span>工作项，分 3 批推进</span></div>
+    <div class="stat"><b>15 个</b><span>文本环节拆成独立 Agent</span></div>
+    <div class="stat"><b>$1.5–3</b><span>二期文本成本估算</span></div>
+    <div class="stat"><b>5 样</b><span>需要你提供的东西</span></div>
+  </div>
+
+  <h2><i></i>批次 1 · 一期尾款<small>已完成 · 2026-12-08</small></h2>
+  <p class="h2sub">一期主体跑通，但这两处是「界面有、逻辑没通电」。不补，后面接真模型会放大问题。</p>
+
+  <div class="item">
+    <div class="head"><span class="id">P2-0-a</span><span class="name">调度器</span><span class="tag auto">已完成</span></div>
+    <div class="row"><div class="k">现状</div><div class="v">只能手动 <code>POST /dispatch</code>，跑一步停一步；34 个环节要点 30 多次</div></div>
+    <div class="row"><div class="k">做法</div><div class="v">控制面加调度：一次派发跑到人工门为止；派发中防重入；服务重启后自动续跑</div></div>
+    <div class="row"><div class="k">验收</div><div class="v"><b>新建运行后不点任何按钮，直接停在下一道人工门</b></div></div>
+  </div>
+
+  <div class="item">
+    <div class="head"><span class="id">P2-0-b</span><span class="name">项目库接真数据</span><span class="tag auto">已完成</span></div>
+    <div class="row"><div class="k">现状</div><div class="v"><code>GET /api/runs</code> 返回空数组，项目列表页用写死常量</div></div>
+    <div class="row"><div class="k">做法</div><div class="v">新增 <code>GET /api/projects</code>、<code>POST /api/projects</code>；项目列表页改读接口</div></div>
+    <div class="row"><div class="k">验收</div><div class="v">页面上的进度、镜头数、花费<b>都来自数据库</b>，不是前端常量</div></div>
+  </div>
+
+  <h2><i></i>批次 2A · 接真模型<small>占位正文换成真实产出</small></h2>
+
+  <div class="item">
+    <div class="head"><span class="id">P2-1</span><span class="name">DeepSeek 真实调用</span><span class="tag">需 API key</span></div>
+    <div class="row"><div class="k">现状</div><div class="v"><code>providers/llm.py</code> 有骨架（base_url / model / api_key / <code>LLM_MODE</code>），但没有重试、超时、token 计量；失败会静默降级</div></div>
+    <div class="row"><div class="k">做法</div><div class="v">指数退避重试（429/5xx）、超时、token 计数；<b>token 花费写进预算账本</b>；余额不足 402 直接报错，不静默降级为 Mock</div></div>
+    <div class="row"><div class="k">验收</div><div class="v"><code>LLM_MODE=real</code> 跑一次 MARKET，产物是真实分析文字；<br><code>budget_token</code> 里的 token 数与折算积分，<b>和 DeepSeek 后台账单对得上</b></div></div>
+  </div>
+
+  <div class="item">
+    <div class="head"><span class="id">P2-2</span><span class="name">15 个分环节 Agent</span><span class="tag auto">自动可做</span></div>
+    <div class="row"><div class="k">现状</div><div class="v">一个 <code>MockWriter</code> 通吃四个阶段，提示词写死在代码里</div></div>
+    <div class="row"><div class="k">做法</div><div class="v"><code>market.*</code> 6 个、<code>story.*</code> 7 个、<code>board.storyboard</code> 与 <code>board.revise</code>；<br>每环节一份 <code>prompts/&lt;stepKey&gt;.md</code>，front-matter 写用途、上游依赖、输出 schema、token 预算</div></div>
+    <div class="row"><div class="k">验收</div><div class="v">15 个环节各自能真跑；输出过 <b>Pydantic 封闭枚举</b>校验；换提示词不用改代码</div></div>
+  </div>
+
+  <div class="item">
+    <div class="head"><span class="id">P2-3</span><span class="name">剧本语义评审</span><span class="tag auto">自动可做</span></div>
+    <div class="row"><div class="k">现状</div><div class="v"><code>story.review</code> 是 Mock 回显，永远判「通过」</div></div>
+    <div class="row"><div class="k">做法</div><div class="v">LLM 真判三项：人物动机是否成立、台词是否可拍、单集节奏；不通过要给<b>可执行的改法</b></div></div>
+    <div class="row"><div class="k">验收</div><div class="v">喂一版弱转折的剧本能被判不通过并给出具体改法；第二轮修订<b>真的改了正文</b>，不是只改 <code>_meta</code></div></div>
+  </div>
+
+  <h2><i></i>批次 2B · 规格与闸门<small>真产出要用规矩管住</small></h2>
+
+  <div class="item">
+    <div class="head"><span class="id">P2-4</span><span class="name">分镜规格引擎</span><span class="tag">需时长区间</span></div>
+    <div class="row"><div class="k">现状</div><div class="v"><code>shot_spec</code> 表建了没用；时长只有一条粗判据</div></div>
+    <div class="row"><div class="k">做法</div><div class="v">封闭枚举：景别 9 种、运镜 12 种、转场 6 种、时长 3–15 秒；时长求解器负责排布与越界回退；写入 <code>storyboard</code> / <code>shot_spec</code></div></div>
+    <div class="row"><div class="k">验收</div><div class="v">一集 15 镜，单镜都在 3–15 秒，<b>总时长落在设定区间</b>；越界时自动调整并在 <code>judge_result</code> 留痕</div></div>
+  </div>
+
+  <div class="item">
+    <div class="head"><span class="id">P2-5</span><span class="name">138 条机械判据</span><span class="tag">需原始清单</span></div>
+    <div class="row"><div class="k">现状</div><div class="v">7 条（分镜 4 + 市场/故事/媒体各 1）</div></div>
+    <div class="row"><div class="k">做法</div><div class="v">按原资料分布补齐：<b>分镜 70 / 资产 32 / 剧本 23 / 分集 13</b>；<code>judge_rule</code> 落库，<code>judge_result</code> 逐条记录</div></div>
+    <div class="row"><div class="k">验收</div><div class="v">后台「质量规矩」页能查到 138 条，每条带 pass/fail 与证据字段；<br>需要看图的约 30 条标为三期</div></div>
+  </div>
+
+  <div class="item">
+    <div class="head"><span class="id">P2-6</span><span class="name">254 条评测与回归门</span><span class="tag">需样本来源</span></div>
+    <div class="row"><div class="k">现状</div><div class="v">4 条用例，读 <code>cases.json</code>，不入库</div></div>
+    <div class="row"><div class="k">做法</div><div class="v">20 套 / 254 条写进 <code>eval_suite</code> / <code>eval_case</code>；<b>DEV 与 HOLDOUT 分层，HOLDOUT 不进调试</b>；<code>eval_run</code> / <code>eval_result</code> 落库</div></div>
+    <div class="row"><div class="k">验收</div><div class="v">跑一次出报告：总数、分层通过率、回归门 PASS/FAIL；<b>门槛不过时退出码非 0</b></div></div>
+  </div>
+
+  <div class="item">
+    <div class="head"><span class="id">P2-7</span><span class="name">28 块规则与装配裁剪</span><span class="tag">需来源与许可</span></div>
+    <div class="row"><div class="k">现状</div><div class="v">3 块，按优先级全量塞进提示词，不管 token</div></div>
+    <div class="row"><div class="k">做法</div><div class="v">补到 28 块，front-matter 加 token 成本与适用环节；装配器按 token 预算裁剪并写 <code>assembly_log</code></div></div>
+    <div class="row"><div class="k">验收</div><div class="v">一次装配能打出：用了哪些块、裁了哪些、总 token；<b>同环节两次装配结果可复现</b></div></div>
+  </div>
+
+  <h2><i></i>批次 3 · 前端接真<small>等前面有真数据再改</small></h2>
+
+  <div class="item">
+    <div class="head"><span class="id">P2-8</span><span class="name">13 页去假数据</span><span class="tag auto">自动可做</span></div>
+    <div class="row"><div class="k">现状</div><div class="v">项目库、工作台花费、评测中心、规则块页仍有写死值</div></div>
+    <div class="row"><div class="k">做法</div><div class="v">项目库读 <code>/api/projects</code>；工作台显示真实判据数与 token 花费；评测中心读 <code>eval_run</code>；规则块页读 28 块</div></div>
+    <div class="row"><div class="k">验收</div><div class="v">13 页里<b>搜不到写死的项目名、分数、条数</b></div></div>
+  </div>
+
+  <h2><i></i>批次依赖</h2>
+  <div class="flow">
+    <div class="bn"><b>批次 1</b>调度器 + 项目接口</div>
+    <div class="ar">→</div>
+    <div class="bn"><b>批次 2A</b>DeepSeek → 15 Agent → 剧本评审</div>
+    <div class="ar">→</div>
+    <div class="bn"><b>批次 3</b>前端接真</div>
+  </div>
+  <div class="flow">
+    <div class="bn"><b>批次 2B</b>规格引擎 → 138 判据 → 254 评测</div>
+    <div class="ar">↔</div>
+    <div class="bn">与 2A 并行，但判据要等真产物校准</div>
+  </div>
+  <div class="note">
+    <b>为什么 2B 排在 2A 后面校准：</b>138 条判据里有一半是「拿真产物才知道该卡在哪」的，
+    光看设计稿写出来的判据，跑真实内容时会大面积误判。所以先让 2A 出几集真内容，再逐条校准阈值。
+  </div>
+
+  <h2><i></i>成本量级</h2>
+  <table>
+    <tr><th>项</th><th>数量</th><th>说明</th></tr>
+    <tr><td>单集文本 token</td><td class="num">约 13 万</td><td>15 个 LLM 环节 × 平均 2 次（初审 + 一轮修订）× 4.5k token</td></tr>
+    <tr><td>一季 12 集</td><td class="num">约 160 万</td><td>按 12–16 镜/集估</td></tr>
+    <tr><td>开发期含调试</td><td class="num">约 500 万</td><td>按 3 倍冗余</td></tr>
+    <tr><td>折合费用</td><td class="num">$1.5–3</td><td>V4.1-Flash：输入 $0.15 / 输出 $0.60 每百万 token，非高峰；高峰翻倍</td></tr>
+  </table>
+  <div class="note">
+    <b>这是估算，不是承诺。</b>实测后把真实单价写进 <code>price_table</code>。
+    结论：文本这期很便宜，真正的钱在第三期的出图出片——所以二期不需要紧预算，但必须让 token 花在哪查得到。
+  </div>
+
+  <h2><i></i>第二期不做<small>留到第三期</small></h2>
+  <table>
+    <tr><th>事项</th><th>原因</th></tr>
+    <tr><td>出图接 Seedream</td><td>要火山方舟 key 与积分，成本高；先把文本与判据做稳</td></tr>
+    <tr><td>出片接 Seedance</td><td>同上，且尾帧链依赖真实首帧</td></tr>
+    <tr><td>视觉身份比对（YuNet / SFace / VLM）</td><td>要本机装视觉依赖，且要有真实出图结果才有意义</td></tr>
+    <tr><td>需要看图的约 30 条判据</td><td>同上</td></tr>
+    <tr><td>真实出片成本对账</td><td>没有真实出片就没有真实账单</td></tr>
+  </table>
+
+  <h2><i></i>需要你提供<small>按紧急程度排</small></h2>
+  <table>
+    <tr><th>#</th><th>要什么</th><th>不给的后果</th></tr>
+    <tr><td class="num">1</td><td>DeepSeek API key</td><td>二期只能继续 Mock，等于没开始</td></tr>
+    <tr><td class="num">2</td><td>单次任务 token 上限 / 单集文本预算</td><td>我按单环节 8k、单集 5 元设默认，你后面可改</td></tr>
+    <tr><td class="num">3</td><td>138 条判据的原始清单</td><td>我按短剧工艺标准起草，与你原项目不会完全一致</td></tr>
+    <tr><td class="num">4</td><td>254 条评测样本来源</td><td>我按判据反推造样本，覆盖面不如真事故样本</td></tr>
+    <tr><td class="num">5</td><td>28 块规则的来源与许可</td><td>我从公开资料与对标仓库提炼并标来源，不带版权内容进仓库</td></tr>
+  </table>
+
+  <footer>
+    <span>来源：docs/PHASE2.md · 与 PLAN.md 第四节同步</span>
+    <span>2026-12-08 · 第一期已完成主体，二期待开工</span>
+  </footer>
+
+</div>
+</body>
+</html>
