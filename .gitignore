@@ -47,3 +47,6 @@ docs/proto/*.webp
 docs/proto/*.jpg
 # 依赖这些截图的对比页也一并排除（theme.html / page-storyboard.html 是自带的，正常提交）
 docs/proto/gallery*.html
+
+# 页面静态快照：由 npm run snapshot 生成，属于产物
+docs/preview/
