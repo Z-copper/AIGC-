@@ -93,6 +93,24 @@ curl -X POST localhost:8080/api/runs/<runNo>/gates/market.report/decision \
   -H "Content-Type: application/json" -d '{"decision":"APPROVE","comment":"可以"}'
 ```
 
+## 版本控制
+
+两个远程仓库，`main` 分支保持一致：
+
+| 远程名 | 地址 |
+|---|---|
+| `github` | https://github.com/Z-copper/AIGC-.git |
+| `gitee` | https://gitee.com/Z_Cu/aigcmanjuzidonghua.git |
+
+```bash
+git add -A && git commit -m "feat: ..."
+git push github main
+git push gitee main
+```
+
+仓库里不含 `node_modules`、`target`、`.venv`、`db/*.db`、`.artifacts`、`logs`，
+也不含 `docs/proto` 下的第三方参考截图（版权原因，仅本地留存）。
+
 ## 第一期边界（别误解）
 
 - **不接真模型**：Agent 与网关全是 Mock，产物结构真实、正文占位，不花钱。

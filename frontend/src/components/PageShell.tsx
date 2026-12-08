@@ -1,109 +1,97 @@
-import { NavLink, useLocation, useParams } from 'react-router-dom'
 import type { ReactNode } from 'react'
+import Sidebar from './Sidebar'
 import { STAGES, TOTAL_GATES, TOTAL_STEPS } from '../lib/constants'
 
-/** 顶栏：所有页面共用，只有右侧徽标随页面变。 */
-export function TopBar({ title, right }: { title: string; right?: ReactNode }) {
+/** 页面标题区：小标签 + 大标题 + 副标题 + 右侧动作。所有页面同一套。 */
+export function PageHead({
+  eyebrow,
+  title,
+  sub,
+  actions,
+}: {
+  eyebrow?: string
+  title: string
+  sub?: string
+  actions?: ReactNode
+}) {
   return (
-    <div className="topbar">
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 'var(--s-3)' }}>
-        <span className="t-20">{title}</span>
-        <NavLink to="/projects" className="t-12" style={{ textDecoration: 'none' }}>
-          全部项目
-        </NavLink>
-        <NavLink to="/admin/budget" className="t-12" style={{ textDecoration: 'none' }}>
-          管理
-        </NavLink>
+    <div className="pagehead">
+      <div>
+        {eyebrow ? <div className="cap">{eyebrow}</div> : null}
+        <div className="t-26">{title}</div>
+        {sub ? <div className="sub">{sub}</div> : null}
       </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--s-3)' }}>{right}</div>
+      {actions ? <div className="actions">{actions}</div> : null}
     </div>
   )
 }
 
-/** 左侧阶段栏：四阶段 + 已出的图/片/判据/花费。PRD 要的「哪一步在等你，亮黄灯」。 */
-export function StageRail({ active, gates = 0 }: { active?: string; gates?: number }) {
-  const { runNo } = useParams()
-  const loc = useLocation()
-  return (
-    <aside className="rail">
-      <div className="t-11" style={{ marginBottom: 'var(--s-3)' }}>
-        制作阶段 · {TOTAL_STEPS} 环节 / {TOTAL_GATES} 道确认
-      </div>
-      {STAGES.map((s, i) => {
-        const done = STAGES.findIndex((x) => x.key === active) > i
-        const on = s.key === active
-        return (
-          <NavLink
-            key={s.key}
-            to={runNo ? `/runs/${runNo}/${s.route}` : '/projects'}
-            style={{ textDecoration: 'none', color: 'inherit' }}
-          >
-            <div className="stage">
-              <span className={`dot ${on ? 'on' : done ? 'done' : ''}`} />
-              <div>
-                <div className="t-13" style={{ color: on ? 'var(--text)' : 'var(--text-2)' }}>
-                  {i + 1}. {s.label}
-                </div>
-                <div className="t-11">
-                  {s.steps} 环节 · {s.gates} 门{on ? ' · 当前' : ''}
-                </div>
-              </div>
-            </div>
-          </NavLink>
-        )
-      })}
-      <div className="meta">
-        待确认 {gates} 道
-        <br />
-        路径：{loc.pathname}
-      </div>
-    </aside>
-  )
-}
-
-/** 右检查栏：只在有右栏的页面出现。 */
+/** 右检查栏 */
 export function Inspector({ children }: { children: ReactNode }) {
   return <aside style={{ position: 'sticky', top: 'var(--s-5)' }}>{children}</aside>
 }
 
+/** 运行页的四阶段栏（配合主区与检查栏，构成三栏） */
+export function StageRail({ active }: { active?: string }) {
+  const idx = STAGES.findIndex((s) => s.key === active)
+  return (
+    <div className="rail">
+      <div className="t-11" style={{ marginBottom: 'var(--s-3)' }}>
+        {TOTAL_STEPS} 环节 · {TOTAL_GATES} 道确认
+      </div>
+      {STAGES.map((s, i) => (
+        <div key={s.key} className="stage">
+          <span className={`dot ${s.key === active ? 'on' : idx > i ? 'done' : ''}`} />
+          <div>
+            <div className="t-13" style={{ color: s.key === active ? 'var(--text)' : 'var(--text-2)' }}>
+              {s.label}
+            </div>
+            <div className="t-11">{s.steps} 环节 · {s.gates} 门</div>
+          </div>
+        </div>
+      ))}
+      <div className="meta">当前阶段：{STAGES.find((s) => s.key === active)?.label ?? '—'}</div>
+    </div>
+  )
+}
+
 /**
- * 页面外壳：顶栏 + 左阶段栏 + 主区 (+ 右检查栏)。
- * 只有项目列表和后台页去掉右栏，其余一律三栏，页面之间不换骨架。
+ * 页面外壳：左侧导航 + 主区（标题区 + 内容）。
+ * 运行内的页面额外加「四阶段栏 + 右检查栏」，不换骨架、不换主题。
  */
-export function PageShell({
+export default function PageShell({
   title,
+  eyebrow,
+  sub,
   active,
-  gates,
   right,
   inspector,
-  plain,
   children,
 }: {
   title: string
+  eyebrow?: string
+  sub?: string
   active?: string
-  gates?: number
   right?: ReactNode
   inspector?: ReactNode
-  plain?: boolean
   children: ReactNode
 }) {
-  if (plain) {
-    // 首页与后台页没有运行上下文，不带阶段栏；其余页面一律三栏
-    return (
-      <div className="shell">
-        <TopBar title={title} right={right} />
-        <div style={{ padding: 'var(--s-5) var(--s-6)', minWidth: 0 }}>{children}</div>
-      </div>
-    )
-  }
+  const inRun = Boolean(active)
   return (
-    <div className="shell">
-      <TopBar title={title} right={right} />
-      <div className={`body ${inspector ? '' : 'no-inspect'}`}>
-        <StageRail active={active} gates={gates} />
-        <main style={{ minWidth: 0 }}>{children}</main>
-        {inspector ? <Inspector>{inspector}</Inspector> : null}
-      </div>
+    <div className="app">
+      <Sidebar active={active} />
+      <main className="main">
+        <PageHead eyebrow={eyebrow} title={title} sub={sub} actions={right} />
+        {inRun ? (
+          <div className={`body ${inspector ? '' : 'no-inspect'}`}>
+            <StageRail active={active} />
+            <div style={{ minWidth: 0 }}>{children}</div>
+            {inspector ? <Inspector>{inspector}</Inspector> : null}
+          </div>
+        ) : (
+          children
+        )}
+      </main>
     </div>
   )
 }

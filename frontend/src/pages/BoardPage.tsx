@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { PageShell } from '../components/PageShell'
+import PageShell from '../components/PageShell'
 import { DEMO_SHOTS } from '../lib/demo'
 
 /** 分镜页：主区是镜头表（一镜一行），被打回整行标红并直接写原因；右栏是选中镜头。 */
@@ -10,9 +10,10 @@ export default function BoardPage() {
 
   return (
     <PageShell
+      eyebrow="BOARD · 分镜表"
       title="分镜表"
+      sub="一镜一行；被打回的整行标红，原因直接写在行内"
       active="BOARD"
-      gates={2}
       right={
         <>
           <span className="chip warn">{bad} 镜待改</span>

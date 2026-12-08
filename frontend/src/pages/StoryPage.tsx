@@ -1,4 +1,4 @@
-import { PageShell } from '../components/PageShell'
+import PageShell from '../components/PageShell'
 
 const EPISODES = [
   { no: 1, title: '凌晨三点的客人', turn: '客人买的东西，第二天出现在主角家里', words: 820 },
@@ -14,9 +14,10 @@ const CHARACTERS = [
 export default function StoryPage() {
   return (
     <PageShell
+      eyebrow="STORY · 故事开发"
       title="故事与剧本"
+      sub="梗概、分集大纲、剧本，每一块都能打回并写意见"
       active="STORY"
-      gates={3}
       right={<span className="chip info">大纲已定 · 剧本待确认</span>}
       inspector={
         <div className="panel" style={{ display: 'grid', gap: 'var(--s-3)' }}>

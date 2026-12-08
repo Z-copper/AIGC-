@@ -1,4 +1,4 @@
-import { PageShell } from '../components/PageShell'
+import PageShell from '../components/PageShell'
 
 const SECTIONS = [
   { h: '题材趋势', t: '近 90 天同类题材上新 47 部，头部集中在「都市规则怪谈」，均值完播率 38%。' },
@@ -10,9 +10,10 @@ const SECTIONS = [
 export default function MarketPage() {
   return (
     <PageShell
-      title="市场分析"
+      eyebrow="MARKET · 市场分析"
+      title="市场分析报告"
+      sub="报告看完确认方向，确认后才进故事开发"
       active="MARKET"
-      gates={1}
       right={<span className="chip warn">等你确认报告</span>}
       inspector={
         <div className="panel" style={{ display: 'grid', gap: 'var(--s-3)' }}>

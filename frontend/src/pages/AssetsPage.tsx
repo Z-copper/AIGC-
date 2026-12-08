@@ -1,4 +1,4 @@
-import { PageShell } from '../components/PageShell'
+import PageShell from '../components/PageShell'
 
 const ASSETS = [
   { kind: '角色', anchor: '@CHR-01', name: '林晚', views: 3, ready: true },
@@ -11,9 +11,10 @@ const ASSETS = [
 export default function AssetsPage() {
   return (
     <PageShell
+      eyebrow="BOARD · 资产"
       title="资产与定妆图"
+      sub="角色三视图、场景图、道具清单；不满意可以重出"
       active="BOARD"
-      gates={2}
       right={<span className="chip ok">角色 2/2 已定妆</span>}
       inspector={
         <div className="panel" style={{ display: 'grid', gap: 'var(--s-3)' }}>

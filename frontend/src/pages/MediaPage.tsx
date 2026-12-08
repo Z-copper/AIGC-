@@ -1,4 +1,4 @@
-import { PageShell } from '../components/PageShell'
+import PageShell from '../components/PageShell'
 import { DEMO_COST } from '../lib/demo'
 
 export default function MediaPage() {
@@ -7,9 +7,10 @@ export default function MediaPage() {
 
   return (
     <PageShell
-      title="出片"
+      eyebrow="MEDIA · 出片"
+      title="出片与花费"
+      sub="先看预估，再出样片；样片满意才允许全量出片"
       active="MEDIA"
-      gates={3}
       right={<span className="chip warn">等你确认样片</span>}
       inspector={
         <div className="panel" style={{ display: 'grid', gap: 'var(--s-3)' }}>

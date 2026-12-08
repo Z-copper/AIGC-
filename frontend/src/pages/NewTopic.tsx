@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { PageShell } from '../components/PageShell'
+import PageShell from '../components/PageShell'
 import { api } from '../api/client'
 
 export default function NewTopic() {
@@ -30,10 +30,10 @@ export default function NewTopic() {
 
   return (
     <PageShell
+      eyebrow="NEW · 新建创作"
       title="新建选题"
-      plain
-      inspector={undefined}
-      right={<span className="t-12">填完立刻能看到预估，不用等跑完才发现超预算</span>}
+      sub="填完立刻能看到预估，不用等跑完才发现超预算"
+      right={<button className="btn" onClick={() => nav('/projects')}>返回项目库</button>}
     >
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 320px', gap: 'var(--s-5)' }}>
         <div className="card" style={{ display: 'grid', gap: 'var(--s-4)' }}>

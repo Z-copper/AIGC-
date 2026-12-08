@@ -1,4 +1,4 @@
-import { PageShell } from '../../components/PageShell'
+import PageShell from '../../components/PageShell'
 
 const ROWS = [
   { run: 'R20261208-0001', project: '深夜便利店', cap: 600, reserved: 120, spent: 246, left: 354 },
@@ -8,9 +8,9 @@ const ROWS = [
 export default function AdminBudget() {
   return (
     <PageShell
+      eyebrow="OPS · 预算与额度"
       title="预算"
-      plain
-      inspector={undefined}
+      sub="预占在派发时冻结，实扣在结果回执后写入；两轮修订各占一份预算，不会重复计"
       right={<span className="chip mute">第一期只读</span>}
     >
       <div className="shots">

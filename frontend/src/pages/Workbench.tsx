@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { api, type RunDetail, type TimelineEvent } from '../api/client'
-import { PageShell } from '../components/PageShell'
+import PageShell from '../components/PageShell'
 import { STATE_LABEL, stateChip } from '../lib/constants'
 import { DEMO_RUN, DEMO_TIMELINE } from '../lib/demo'
 
@@ -58,9 +58,10 @@ export default function Workbench() {
 
   return (
     <PageShell
+      eyebrow="STAGE · 创作工坊"
       title="创作工作台"
+      sub="跑到哪、花了多少、下一步谁来动，一屏看清"
       active={run.stage}
-      gates={run.steps.filter((s) => s.isGate && s.state !== 'SUCCEEDED').length}
       right={
         <>
           {live ? <span className="chip ok">已连控制面</span> : <span className="chip mute">占位数据</span>}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { api, type TimelineEvent } from '../api/client'
-import { PageShell } from '../components/PageShell'
+import PageShell from '../components/PageShell'
 import { DEMO_TIMELINE } from '../lib/demo'
 
 export default function TimelinePage() {
@@ -25,7 +25,9 @@ export default function TimelinePage() {
 
   return (
     <PageShell
+      eyebrow="RUN · 时间线"
       title="运行时间线"
+      sub="事件只追加不修改，任意时刻都能回放出来"
       right={<span className={live ? 'chip ok' : 'chip mute'}>{live ? '实时' : '占位数据'}</span>}
       inspector={
         <div className="panel" style={{ display: 'grid', gap: 'var(--s-3)' }}>

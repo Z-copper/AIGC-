@@ -1,11 +1,12 @@
-import { PageShell } from '../components/PageShell'
+import PageShell from '../components/PageShell'
 
 export default function FinalPage() {
   return (
     <PageShell
-      title="成片"
+      eyebrow="MEDIA · 成片"
+      title="成片与账单"
+      sub="在线播放、下载，旁边是预估与实扣"
       active="MEDIA"
-      gates={1}
       right={<span className="chip ok">第 1 集已合成</span>}
       inspector={
         <div className="panel" style={{ display: 'grid', gap: 'var(--s-3)' }}>

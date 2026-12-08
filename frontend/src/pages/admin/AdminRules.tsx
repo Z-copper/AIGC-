@@ -1,4 +1,4 @@
-import { PageShell } from '../../components/PageShell'
+import PageShell from '../../components/PageShell'
 
 const BLOCKS = [
   { name: 'shot-one-action', priority: 10, types: 'board.storyboard / board.revise', hits: 214 },
@@ -16,9 +16,9 @@ const JUDGES = [
 export default function AdminRules() {
   return (
     <PageShell
+      eyebrow="OPS · 规则与判据"
       title="规则块与判据"
-      plain
-      inspector={undefined}
+      sub="规则块按优先级塞进提示词，超预算整块丢弃；判据能机判的先行"
       right={<span className="chip info">3 块规则 · 4 条判据</span>}
     >
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--s-5)' }}>

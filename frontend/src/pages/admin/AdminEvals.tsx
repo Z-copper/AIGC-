@@ -1,4 +1,4 @@
-import { PageShell } from '../../components/PageShell'
+import PageShell from '../../components/PageShell'
 
 const CASES = [
   { id: 'board-revise-loop', expect: 'ok', actual: 'ok', pass: true, detail: '判据 4/4 通过' },
@@ -15,9 +15,9 @@ const RECONCILE = [
 export default function AdminEvals() {
   return (
     <PageShell
+      eyebrow="OPS · 评测与对账"
       title="评测与对账"
-      plain
-      inspector={undefined}
+      sub="用例全绿才放行；对账看每一镜的预估与实扣差额"
       right={<span className="chip ok">回归门 PASS</span>}
     >
       <div style={{ display: 'grid', gap: 'var(--s-5)' }}>
