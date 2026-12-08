@@ -20,5 +20,6 @@ public enum EventType {
     BUDGET_COMMIT,   // 成功后按实扣结算
     BUDGET_RELEASE,  // 失败/只报价，释放预占
     BUDGET_BRAKED,   // 余额不足，刹车
-    BUDGET_TOPUP     // 人工调高上限，解除刹车
+    BUDGET_TOPUP,    // 人工调高上限，解除刹车
+    LLM_USAGE        // 文本模型用量（token 明细，第二期记账）
 }

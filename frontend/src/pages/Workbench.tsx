@@ -39,13 +39,13 @@ export default function Workbench() {
   const gate = run.steps.find((s) => s.state === 'WAITING_GATE')
 
   async function dispatch() {
-    setMsg('派发中…')
+    setMsg('已提交推进…')
     try {
       const r = await api.dispatch(runNo)
-      setMsg(`派发 ${r.dispatched} 个环节，下一步：${r.next}`)
+      setMsg(r.hint)
       await load()
     } catch (e) {
-      setMsg(`派发失败：${(e as Error).message}`)
+      setMsg(`触发失败：${(e as Error).message}`)
     }
   }
 
@@ -108,6 +108,11 @@ export default function Workbench() {
             </div>
             {budget?.brake === 'BRAKED' ? (
               <div className="chip bad" style={{ marginTop: 'var(--s-2)' }}>预算已刹车，等调高上限</div>
+            ) : null}
+            {budget && (budget.llmTokens ?? 0) > 0 ? (
+              <div className="t-11" style={{ marginTop: 'var(--s-2)' }}>
+                文本模型已用 {budget.llmTokens} token
+              </div>
             ) : null}
           </div>
 

@@ -75,7 +75,8 @@ public class AgentDispatcher {
                 insufficient ? null : new ArtifactRef(artifactType, task.runNo(), task.taskType()),
                 fp,
                 summary,
-                false);
+                false,
+                null);
     }
 
     private ResultEnvelope subprocess(TaskEnvelope task) {
@@ -111,7 +112,7 @@ public class AgentDispatcher {
 
     private ResultEnvelope failed(TaskEnvelope task, String why) {
         return new ResultEnvelope(task.taskId(), ResultEnvelope.STATUS_FAILED, null,
-                fingerprint("{\"failed\":\"" + why + "\"}"), why, false);
+                fingerprint("{\"failed\":\"" + why + "\"}"), why, false, null);
     }
 
     private String lastJsonLine(String stdout) {

@@ -59,7 +59,8 @@ def build_graph(assembler: Assembler, llm: LlmProvider, out_dir, max_revision: i
     def write_node(state: State) -> State:
         task = state["task"]
         draft = writer.write(state["stage"], task["taskType"], state["revision"],
-                            state.get("rules_text", ""), task.get("humanComment", ""))
+                            state.get("rules_text", ""), task.get("humanComment", ""),
+                            task.get("variables") or {})
         return {"draft": draft}
 
     def judge_node(state: State) -> State:
@@ -70,22 +71,16 @@ def build_graph(assembler: Assembler, llm: LlmProvider, out_dir, max_revision: i
     def reviewer_node(state: State) -> State:
         """机判过了再过一道语义复核。
 
-        mock 下不靠文本猜结论（回显里出现 FAIL 字样会误判），直接与机判保持一致；
-        只有接真模型时才解析模型给出的 PASS/FAIL。
+        P2-1 只接通真实生成，语义复核仍按机判结论走：
+        PASS/FAIL 这种短回答容易被思考过程吃空 token（见 providers/llm.py 的 EMPTY_CONTENT），
+        接进来会变成随机误判。真正的语义评审在 P2-3 用足够 token 的结构化输出重做。
         """
         failed = [r for r in state["judge_results"] if not r["passed"]]
         if failed:
             return {"review_note": "复核不通过：" + "；".join(r["message"] for r in failed)}
         if not llm.real:
             return {"review_note": "复核通过（mock 与机判一致，未调用模型）"}
-
-        reply = llm.complete(
-            "你是漫剧质量复核员。只输出 PASS 或 FAIL，再跟一句理由。",
-            f"环节 {state['task']['taskType']} 的草稿判据结论：{state['judge_summary']}",
-            max_tokens=64,
-        )
-        verdict_fail = reply.text.strip().upper().startswith("FAIL")
-        return {"review_note": ("复核不通过：" if verdict_fail else "复核通过：") + reply.text.strip()[:80]}
+        return {"review_note": "复核通过（机判全过；语义复核在 P2-3 接）"}
 
     def reviser_node(state: State) -> State:
         rev = state["revision"] + 1

@@ -10,6 +10,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
@@ -67,9 +69,29 @@ public class SqliteConfig {
                     st.execute(sql);
                     ok++;
                 }
+                // 轻量迁移：schema 用的是 CREATE IF NOT EXISTS，不会给已存在的表补列。
+                // 第二期给预算表加了 llm_tokens，老库在这里补上。
+                ensureColumn(st, "budget_token", "llm_tokens", "INTEGER NOT NULL DEFAULT 0");
             }
             System.out.println("[control-plane] 数据库初始化完成，执行 " + ok + " 条语句 (schema: " + schemaPath + ")");
         };
+    }
+
+    /** 列不存在才补，重复执行无害。只用于加列，不用于改类型或删列。 */
+    private static void ensureColumn(Statement st, String table, String column, String ddl) throws SQLException {
+        boolean exists = false;
+        try (ResultSet rs = st.executeQuery("PRAGMA table_info(" + table + ")")) {
+            while (rs.next()) {
+                if (column.equalsIgnoreCase(rs.getString("name"))) {
+                    exists = true;
+                    break;
+                }
+            }
+        }
+        if (!exists) {
+            st.execute("ALTER TABLE " + table + " ADD COLUMN " + column + " " + ddl);
+            System.out.println("[control-plane] 迁移：" + table + "." + column + " 已补上");
+        }
     }
 
     /**

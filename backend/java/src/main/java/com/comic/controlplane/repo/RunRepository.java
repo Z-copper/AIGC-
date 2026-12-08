@@ -173,16 +173,27 @@ public class RunRepository {
 
     // ---------- 预算令牌 ----------
 
-    public record BudgetRow(long runId, int limit, int reserved, int actual, String brake, int version) {
+    public record BudgetRow(long runId, int limit, int reserved, int actual, int llmTokens,
+                            String brake, int version) {
     }
 
     public Optional<BudgetRow> findBudget(long runId) {
-        return jdbc.query("SELECT run_id, limit_credit, reserved_credit, actual_credit, brake_status, version "
+        return jdbc.query("SELECT run_id, limit_credit, reserved_credit, actual_credit, "
+                        + "COALESCE(llm_tokens,0) AS llm_tokens, brake_status, version "
                         + "FROM budget_token WHERE run_id=? AND is_deleted=0",
                 (rs, i) -> new BudgetRow(rs.getLong("run_id"), rs.getInt("limit_credit"),
                         rs.getInt("reserved_credit"), rs.getInt("actual_credit"),
-                        rs.getString("brake_status"), rs.getInt("version")),
+                        rs.getInt("llm_tokens"), rs.getString("brake_status"), rs.getInt("version")),
                 runId).stream().findFirst();
+    }
+
+    /** 文本模型 token 累加。积分是业务计价单位，token 是真实用量，两者分开记。 */
+    public void addLlmTokens(long runId, int tokens) {
+        if (tokens <= 0) {
+            return;
+        }
+        jdbc.update("UPDATE budget_token SET llm_tokens = COALESCE(llm_tokens,0) + ? WHERE run_id=?",
+                tokens, runId);
     }
 
     /** 乐观锁预占：版本对不上就返回 false，由调用方重试。 */

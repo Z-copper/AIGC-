@@ -9,6 +9,7 @@ import com.comic.controlplane.dag.StageDag;
 import com.comic.controlplane.envelope.ArtifactRef;
 import com.comic.controlplane.envelope.ResultEnvelope;
 import com.comic.controlplane.envelope.TaskEnvelope;
+import com.comic.controlplane.repo.ProjectRepository;
 import com.comic.controlplane.repo.RunRepository;
 import com.comic.controlplane.state.EventType;
 import com.comic.controlplane.state.Stage;
@@ -45,6 +46,7 @@ public class RunService {
     private final BudgetService budgetService;
     private final MediaGatewayClient gateway;
     private final TransactionTemplate tx;
+    private final ProjectRepository projects;
 
     /** 单集镜数与单镜秒数：先用固定值，第二期改成从分镜稿读真实值。 */
     private static final int SHOTS_PER_EPISODE = 14;
@@ -53,7 +55,8 @@ public class RunService {
 
     public RunService(RunRepository repo, DagRegistry registry, AgentDispatcher dispatcher,
                       ControlPlaneProperties props, CastService castService,
-                      BudgetService budgetService, MediaGatewayClient gateway, TransactionTemplate tx) {
+                      BudgetService budgetService, MediaGatewayClient gateway,
+                      TransactionTemplate tx, ProjectRepository projects) {
         this.repo = repo;
         this.registry = registry;
         this.dispatcher = dispatcher;
@@ -62,6 +65,7 @@ public class RunService {
         this.budgetService = budgetService;
         this.gateway = gateway;
         this.tx = tx;
+        this.projects = projects;
     }
 
     public int totalNodes() {
@@ -299,7 +303,7 @@ public class RunService {
         repo.updateStep(step.id(), StepState.RUNNING.name(), step.revisionNo(), key);
 
         TaskEnvelope envelope = TaskEnvelope.of(taskId, key, step.stepKey(), run.runNo(),
-                step.revisionNo(), upstream, reserved, comment);
+                step.revisionNo(), upstream, reserved, comment, variablesOf(run));
         ResultEnvelope result = dispatcher.dispatch(envelope);
 
         StateMachine.AfterResult after = StateMachine.afterResult(
@@ -331,6 +335,40 @@ public class RunService {
             repo.appendEvent(run.id(), step.id(), EventType.BUDGET_RELEASE.name(), taskId,
                     AgentDispatcher.fingerprint(taskId + "|release|" + reserved), "未成功，释放预占 " + reserved);
         }
+
+        // ---- 文本模型用量 ----
+        // 积分是业务计价单位（每环节定额），token 是真实用量，两者分开记、不硬折。
+        // 失败也照样记：钱已经花给模型了，不记就对不上账。
+        ResultEnvelope.Usage usage = result.usage();
+        if (usage != null && usage.totalTokens() > 0) {
+            repo.addLlmTokens(run.id(), usage.totalTokens());
+            String detail = String.format("%s calls=%d in=%d out=%d total=%d",
+                    usage.mainModel().isBlank() ? "llm" : usage.mainModel(),
+                    usage.calls(), usage.tokensIn(), usage.tokensOut(), usage.totalTokens());
+            String usageFp = AgentDispatcher.fingerprint(taskId + "|llm|" + usage.totalTokens());
+            if (!repo.eventExists(taskId, EventType.LLM_USAGE.name(), usageFp)) {
+                repo.appendEvent(run.id(), step.id(), EventType.LLM_USAGE.name(), taskId, usageFp, detail);
+            }
+        }
+    }
+
+    /**
+     * 环节输入：从项目取选题、题材、画风、集数，塞进信封带给 Agent。
+     * 项目不存在就给空表——不让「查不到项目」阻断整条链，Agent 会按空输入降级。
+     */
+    private Map<String, String> variablesOf(RunRepository.RunRow run) {
+        return projects.find(run.projectId())
+                .map(p -> Map.of(
+                        "topic", blankIfNull(p.topic()),
+                        "genre", blankIfNull(p.genre()),
+                        "artStyle", blankIfNull(p.artStyle()),
+                        "episodeCount", String.valueOf(p.episodeCount()),
+                        "budgetPerEpisode", String.valueOf(p.budgetPerEpisode())))
+                .orElse(Map.of());
+    }
+
+    private static String blankIfNull(String s) {
+        return s == null ? "" : s;
     }
 
     /** 一步的媒体计划：预占多少、要不要真下单。非媒体环节只按 DAG 里的定额。 */

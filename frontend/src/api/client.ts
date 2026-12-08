@@ -65,6 +65,8 @@ export type BudgetView = {
   limit: number
   reserved: number
   actual: number
+  /** 文本模型累计 token。积分是业务计价单位，token 是真实用量，分开记 */
+  llmTokens?: number
   brake: string
 }
 
@@ -105,10 +107,9 @@ export const api = {
     request<RunDetail>('/api/runs', { method: 'POST', body: JSON.stringify(body) }),
 
   dispatch: (runNo: string) =>
-    request<{ runNo: string; status: string; dispatched: number; next: string }>(
-      `/api/runs/${runNo}/dispatch`,
-      { method: 'POST' },
-    ),
+    request<{ runNo: string; queued: boolean; hint: string }>(`/api/runs/${runNo}/dispatch`, {
+      method: 'POST',
+    }),
 
   detail: (runNo: string) => request<RunDetail>(`/api/runs/${runNo}`),
 

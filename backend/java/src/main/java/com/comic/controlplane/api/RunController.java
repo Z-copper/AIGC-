@@ -41,9 +41,18 @@ public class RunController {
         return ApiResponse.ok(data);
     }
 
+    /**
+     * 触发推进。异步执行，立即返回——真模型下跑一条链要几十秒，同步等必然超时。
+     * 想知道跑到哪，轮询 GET /api/runs/{runNo}。
+     */
     @PostMapping("/runs/{runNo}/dispatch")
     public ApiResponse dispatch(@PathVariable String runNo) {
-        return ApiResponse.ok(service.dispatch(runNo));
+        boolean queued = scheduler.trigger(runNo);
+        return ApiResponse.ok(Map.of(
+                "runNo", runNo,
+                "queued", queued,
+                "hint", queued ? "已提交后台推进，轮询 /api/runs/" + runNo + " 看进度"
+                        : "该运行正在推进中，本次触发已忽略"));
     }
 
     /** 门决策后自动续跑：放行和打回都要往下走，打回是重跑当前环节。 */

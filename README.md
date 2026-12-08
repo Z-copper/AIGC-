@@ -137,8 +137,12 @@ git push gitee main
 
 ## 第一期边界（别误解）
 
-- **不接真模型**：Agent 与网关全是 Mock，产物结构真实、正文占位，不花钱。
-  `LLM_MODE=real` + `DEEPSEEK_API_KEY` 是留给第二期的开关，第一期不设也能跑。
+- **文本模型已接真（第二期）**：`LLM_MODE=real` + 系统变量 `DEEPSEEK_API_KEY` 即可让市场、故事两个阶段
+  真调 DeepSeek，正文是真内容；不设这两个就是全 Mock，不联网不花钱。
+  出图出片仍是 Mock，第三期接。
+- **token 怎么查**：每个环节成功/失败都会落一条 `LLM_USAGE` 事件（模型、输入输出 token），
+  预算接口 `GET /api/runs/{runNo}/budget` 返回 `llmTokens` 累计值。积分是业务计价单位（每环节定额），
+  token 是真实用量，两者分开记、不硬折——因为折算成整数积分要么全 0，要么高估几十倍。
 - **预算真的会扣**：DAG 第 5 列是每步预占积分，派发前预占、成功后实扣、失败释放；
   媒体阶段按 media-gateway 报价预占并真下单（Provider 仍是 Mock）。钱不够会刹车并返回 409，
   可以用 `POST /api/runs/{runNo}/budget` 调高上限后接着跑，绝不超支硬跑。

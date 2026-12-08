@@ -250,6 +250,7 @@ CREATE TABLE IF NOT EXISTS budget_token (
   limit_credit    INTEGER NOT NULL,                  -- 预算上限积分
   reserved_credit INTEGER NOT NULL DEFAULT 0,        -- 已预占积分
   actual_credit   INTEGER NOT NULL DEFAULT 0,        -- 实扣积分
+  llm_tokens      INTEGER NOT NULL DEFAULT 0,        -- 文本模型累计 token（第二期记账用）
   brake_status    TEXT NOT NULL DEFAULT 'OPEN',      -- OPEN/BRAKED
   version         INTEGER NOT NULL DEFAULT 0,        -- 乐观锁版本
   is_deleted      INTEGER NOT NULL DEFAULT 0,

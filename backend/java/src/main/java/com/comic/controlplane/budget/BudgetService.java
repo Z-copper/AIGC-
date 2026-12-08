@@ -29,7 +29,7 @@ public class BudgetService {
         this.tx = tx;
     }
 
-    public record Budget(int limit, int reserved, int actual, String brake) {
+    public record Budget(int limit, int reserved, int actual, int llmTokens, String brake) {
         public int left() {
             return limit - reserved - actual;
         }
@@ -38,7 +38,7 @@ public class BudgetService {
     public Budget read(long runId) {
         RunRepository.BudgetRow row = repo.findBudget(runId)
                 .orElseThrow(() -> new ApiError(500, "这个运行没有预算令牌: " + runId));
-        return new Budget(row.limit(), row.reserved(), row.actual(), row.brake());
+        return new Budget(row.limit(), row.reserved(), row.actual(), row.llmTokens(), row.brake());
     }
 
     /** 预占。余额不够会把刹车状态置 BRAKED 并抛 409，绝不超支硬跑。 */

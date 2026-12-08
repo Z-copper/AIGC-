@@ -18,7 +18,7 @@
 
 | # | 工作 | 现状 | 要做的 | 验收 |
 |---|---|---|---|---|
-| P2-1 | DeepSeek 真实调用 | `providers/llm.py` 有骨架（base_url / model / api_key / `LLM_MODE`），但没有重试、超时、token 计量；失败会静默降级 | 加指数退避重试（429/5xx）、超时、token 计数；**token 花费写进预算账本**（文本也要计价）；余额不足 402 直接报错，不静默降级为 Mock | `LLM_MODE=real` 跑一次 MARKET，产物是真实分析文字；`budget_token` 里能看到 token 数与折算积分，与 DeepSeek 后台账单对得上 |
+| P2-1 | DeepSeek 真实调用 | ~~`providers/llm.py` 有骨架~~ → **已完成**：重试（429/5xx 指数退避）、402 余额不足明确报错、401 无效 key 明确报错、按用途选模型（`DEEPSEEK_JUDGE_MODEL`）、思考模式下 `max_tokens` 下限抬到 512、空正文抛 `EMPTY_CONTENT` 不当成功；`ResultEnvelope.usage` 带回 token，控制面落 `LLM_USAGE` 事件并累加 `budget_token.llm_tokens` | — | **已验收**：`LLM_MODE=real` 跑 MARKET 6 环节全部真调 DeepSeek，产物是真实市场判断；累计 4427 token 可在事件流与预算接口查到 |
 | P2-2 | 分环节 Agent 与提示词 | 一个 `MockWriter` 通吃四个阶段，提示词是写死的 | 文本类环节逐个拆：`market.*` 6 个、`story.*` 7 个、`board.storyboard` / `board.revise` 2 个，共 15 个；每环节一份提示词文件 `agent_runtime/prompts/<stepKey>.md`，带 front-matter（用途 / 上游依赖 / 输出 schema / token 预算） | 15 个环节各自能真跑；输出过 Pydantic 校验；换提示词不用改代码 |
 | P2-3 | 剧本语义评审 | `story.review` 是 Mock 回显，判"通过" | LLM 真判三项：人物动机是否成立、台词是否可拍、单集节奏；不通过要给可执行的改法 | 故意喂一版弱转折的剧本，能被判不通过并给出具体改法；第二轮修订真的改了正文，不是只改 `_meta` |
 

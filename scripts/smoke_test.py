@@ -60,6 +60,25 @@ def check(name: str, expect: str, fn) -> dict | None:
         return None
 
 
+def wait_gate(run_no: str, timeout: int = 180) -> tuple[int, dict]:
+    """等后台调度把这条链推到人工门。
+
+    真模型下一条链要几十秒，同步等 HTTP 必然超时；所以这里改成轮询。
+    超时返回 code=1，让 check 判失败并显示停在哪个状态。
+    """
+    import time
+
+    end = time.time() + timeout
+    status = ""
+    while time.time() < end:
+        code, body = call("GET", f"/runs/{run_no}")
+        status = ((body.get("data") or {}).get("status") or "")
+        if status == "WAITING_GATE":
+            return code, body
+        time.sleep(2)
+    return 200, {"code": 1, "msg": f"{timeout}s 内没到人工门，最后状态 {status or '未知'}"}
+
+
 print(f"目标 {BASE}\n")
 
 # ---------- 1. 正常路径 ----------
@@ -68,7 +87,9 @@ created = check("建运行 MARKET", "http=200 code=0",
 run_no = (created or {}).get("data", {}).get("runNo", "")
 
 check("查运行详情", "http=200 code=0", lambda: call("GET", f"/runs/{run_no}"))
-check("派发到人工门", "http=200 code=0", lambda: call("POST", f"/runs/{run_no}/dispatch", {}))
+check("手动触发推进（异步，立即返回）", "http=200 code=0",
+      lambda: call("POST", f"/runs/{run_no}/dispatch", {}))
+check("后台推进到人工门", "http=200 code=0", lambda: wait_gate(run_no))
 check("看时间线", "http=200 code=0", lambda: call("GET", f"/runs/{run_no}/timeline?fromSeq=0"))
 check("时间线增量（fromSeq=3）", "http=200 code=0", lambda: call("GET", f"/runs/{run_no}/timeline?fromSeq=3"))
 check("人工门放行", "http=200 code=0",

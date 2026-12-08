@@ -40,6 +40,10 @@ def execute(task_dict: dict) -> dict:
 
     final = run_task(task.model_dump(), assembler, llm, artifacts_dir())
     raw = to_result_envelope(task.model_dump(), final)
+    # 把本次任务消耗的 token 带回去：控制面按它折算积分、写事件，账单才查得到
+    usage = llm.stats.as_dict()
+    if usage:
+        raw["usage"] = usage
     result = ResultEnvelope.model_validate(raw)           # 出门前再校验一次
     return result.model_dump()
 

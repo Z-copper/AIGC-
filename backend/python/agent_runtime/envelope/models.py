@@ -6,7 +6,7 @@ Java 端：control-plane/.../envelope/{TaskEnvelope,ResultEnvelope,ArtifactRef}.
 
 from __future__ import annotations
 
-from typing import List, Literal, Optional
+from typing import Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -55,6 +55,7 @@ class TaskEnvelope(BaseModel):
     upstreamRefs: List[ArtifactRef] = Field(default_factory=list)
     budgetCredit: int = 0
     humanComment: str = ""
+    variables: Dict[str, str] = Field(default_factory=dict)
 
     @field_validator("revisionNo")
     @classmethod
@@ -63,6 +64,15 @@ class TaskEnvelope(BaseModel):
         if not 0 <= v <= 2:
             raise ValueError("revisionNo 只允许 0~2")
         return v
+
+
+class LlmUsage(BaseModel):
+    """本次任务消耗的模型用量。控制面据此折算积分记账——不给明细就没法对账。"""
+
+    calls: int = 0
+    tokensIn: int = 0
+    tokensOut: int = 0
+    perModel: Dict[str, Dict[str, int]] = Field(default_factory=dict)
 
 
 class ResultEnvelope(BaseModel):
@@ -74,3 +84,4 @@ class ResultEnvelope(BaseModel):
     payloadFp: str
     judgeSummary: str = ""
     needsHuman: bool = False
+    usage: Optional[LlmUsage] = None

@@ -1,6 +1,7 @@
 package com.comic.controlplane.envelope;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 任务信封：Java 控制面派发给 Python agent-runtime 的任务契约。
@@ -14,13 +15,15 @@ public record TaskEnvelope(
         int revisionNo,                // 修订轮次 0~2
         List<ArtifactRef> upstreamRefs,// 上游产物引用（不传正文）
         int budgetCredit,              // 本次任务预算
-        String humanComment            // 人工意见（打回修订时回传给 Agent）
+        String humanComment,           // 人工意见（打回修订时回传给 Agent）
+        Map<String, String> variables  // 环节输入（选题/题材/画风/集数），提示词用
 ) {
     public static TaskEnvelope of(String taskId, String idempotencyKey, String taskType,
-                                   String runNo, int revisionNo, List<ArtifactRef> upstreams,
-                                   int budget, String comment) {
+                                  String runNo, int revisionNo, List<ArtifactRef> upstreams,
+                                  int budget, String comment, Map<String, String> variables) {
         return new TaskEnvelope(taskId, idempotencyKey, taskType, runNo, revisionNo,
                 upstreams == null ? List.of() : upstreams, budget,
-                comment == null ? "" : comment);
+                comment == null ? "" : comment,
+                variables == null ? Map.of() : variables);
     }
 }
