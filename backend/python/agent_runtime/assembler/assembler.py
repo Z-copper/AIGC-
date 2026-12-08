@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List
 
+from common.frontmatter import parse_front_matter as _parse_front_matter
+
 
 @dataclass
 class SkillBlock:
@@ -23,29 +25,6 @@ class SkillBlock:
     def __post_init__(self) -> None:
         if not self.tokens:
             self.tokens = max(1, len(self.body) // 2)
-
-
-def _parse_front_matter(raw: str) -> tuple[Dict[str, object], str]:
-    """极简 front-matter 解析：只认 key: value 与 key: [a, b]。不引入 pyyaml。"""
-    if not raw.startswith("---"):
-        return {}, raw
-    end = raw.find("\n---", 3)
-    if end < 0:
-        return {}, raw
-    head = raw[3:end].strip("\n")
-    body = raw[end + 4:].lstrip("\n")
-    meta: Dict[str, object] = {}
-    for line in head.splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or ":" not in line:
-            continue
-        key, _, val = line.partition(":")
-        key, val = key.strip(), val.strip()
-        if val.startswith("[") and val.endswith("]"):
-            meta[key] = [p.strip().strip("'\"") for p in val[1:-1].split(",") if p.strip()]
-        else:
-            meta[key] = val.strip("'\"")
-    return meta, body
 
 
 def _find_skills_dir() -> Path:

@@ -33,9 +33,11 @@ AIGC漫剧自动化/
 │       │   ├── runtime.py     子进程入口：stdin 收任务信封 / stdout 回结果信封
 │       │   ├── envelope/      三个信封的 Python 模型（字段与 Java 逐一对应）
 │       │   ├── graph/         通用子图：路由 → 写作 → 机判 → 复核 → 修订 → 打包
-│       │   ├── judges/        可机判的判据
-│       │   ├── agents/        Writer / Reviser（第一期 Mock 结构真实、内容占位）
+│       │   ├── prompts/       15 份环节提示词（带 front-matter，改行为不必改代码）
+│       │   ├── judges/        可机判的判据（按 stepKey 精确挂载）
+│       │   ├── agents/        分环节 Agent、15 个输出契约、封闭词表、mock 样例
 │       │   └── assembler/     规则块装配与预算裁剪
+│       ├── tests/             契约与提示词回归测试（离线，不花钱）
 │       ├── media_gateway/     出片侧网关（FastAPI:8001）
 │       │   ├── app.py         计价 / 提交生成 / 对账
 │       │   └── providers/     IMAGE/VIDEO/AUDIO/EDIT 四通道抽象 + Mock 实现
@@ -106,6 +108,20 @@ curl localhost:8080/api/projects
 
 ```bash
 .venv/Scripts/python.exe scripts/smoke_test.py
+```
+
+分环节 Agent 与输出契约的离线检查（不联网、不花钱）：
+
+```bash
+.venv/Scripts/python.exe backend/python/tests/test_contracts.py                    # 16 条契约测试
+.venv/Scripts/python.exe backend/python/agent_runtime/runtime.py --check-prompts   # 15 份提示词自洽
+.venv/Scripts/python.exe scripts/chain_check.py --offline                          # 14 环节装订
+```
+
+想真跑一条文本链（会花 token，约 4 分钟）：
+
+```bash
+LLM_MODE=real .venv/Scripts/python.exe scripts/chain_check.py
 ```
 
 前端另有两项离线检查：

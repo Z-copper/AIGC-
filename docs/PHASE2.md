@@ -19,7 +19,7 @@
 | # | 工作 | 现状 | 要做的 | 验收 |
 |---|---|---|---|---|
 | P2-1 | DeepSeek 真实调用 | ~~`providers/llm.py` 有骨架~~ → **已完成**：重试（429/5xx 指数退避）、402 余额不足明确报错、401 无效 key 明确报错、按用途选模型（`DEEPSEEK_JUDGE_MODEL`）、思考模式下 `max_tokens` 下限抬到 512、空正文抛 `EMPTY_CONTENT` 不当成功；`ResultEnvelope.usage` 带回 token，控制面落 `LLM_USAGE` 事件并累加 `budget_token.llm_tokens` | — | **已验收**：`LLM_MODE=real` 跑 MARKET 6 环节全部真调 DeepSeek，产物是真实市场判断；累计 4427 token 可在事件流与预算接口查到 |
-| P2-2 | 分环节 Agent 与提示词 | 一个 `MockWriter` 通吃四个阶段，提示词是写死的 | 文本类环节逐个拆：`market.*` 6 个、`story.*` 7 个、`board.storyboard` / `board.revise` 2 个，共 15 个；每环节一份提示词文件 `agent_runtime/prompts/<stepKey>.md`，带 front-matter（用途 / 上游依赖 / 输出 schema / token 预算） | 15 个环节各自能真跑；输出过 Pydantic 校验；换提示词不用改代码 |
+| P2-2 | 分环节 Agent 与提示词 | ~~一个 `MockWriter` 通吃四个阶段，提示词是写死的~~ → **已完成**：`agents/stage_agent.py` 泛型执行器 + 15 份 `prompts/<stepKey>.md` + 15 个 Pydantic 封闭契约（`agents/contracts.py`，`extra=forbid`、枚举取自 `agents/lexicon.py`）；提示词 front-matter 声明用途 / 上游依赖 / 输出契约 / token 预算 | 文本类环节逐个拆：`market.*` 6 个、`story.*` 7 个、`board.storyboard` / `board.revise` 2 个，共 15 个 | **已验收**：`LLM_MODE=real` 跑完 14 环节全链，14/14 `ok`、降级 0、契约违规 0；`scripts/chain_check.py` 可复跑；16 条离线契约测试全绿 |
 | P2-3 | 剧本语义评审 | `story.review` 是 Mock 回显，判"通过" | LLM 真判三项：人物动机是否成立、台词是否可拍、单集节奏；不通过要给可执行的改法 | 故意喂一版弱转折的剧本，能被判不通过并给出具体改法；第二轮修订真的改了正文，不是只改 `_meta` |
 
 ### B 组：规格与判据（P2-4 ~ P2-5）
@@ -41,6 +41,53 @@
 | # | 工作 | 现状 | 要做的 | 验收 |
 |---|---|---|---|---|
 | P2-8 | 13 页去假数据 | 项目库、工作台花费、评测中心、规则块页仍有写死值 | 项目库读 `GET /api/projects`；工作台显示真实判据数与 token 花费；评测中心读 `eval_run`；规则块页读 28 块 | 13 页里搜不到写死的项目名、分数、条数 |
+
+### P2-2 实现记录
+
+分四层，职责不重叠。要改某个环节的行为，只改它那份 `.md`，代码一行不动。
+
+```
+prompts/<stepKey>.md      提示词：人设、判断标准、反例
+agents/contracts.py       输出契约：字段名、类型、枚举、长度
+agents/stage_agent.py     执行器：渲染 → 调模型 → 抠 JSON → 校验 → 修复
+agents/writers.py         装配：读上游产物、降级、注入 _meta
+```
+
+**最关键的一条：把契约的 JSON Schema 在运行时注入提示词。**
+第一轮真跑时契约违规率四成——模型输出 `matches` 而不是 `comparables`、给每条趋势塞 `note`、把 `rules` 写成 `{rule, cost}` 对象数组。根因不是模型笨：提示词里根本没有字段名清单，契约只写在 Python 代码里，模型看不见，只能猜。注入后违规归零。字段名因此只在一处定义，改契约自动同步提示词，不会出现「提示词说旧字段名」的漂移。
+
+**失败分四层处理，越往下越少见：**
+
+| 现象 | 处理 | 实测案例 |
+|---|---|---|
+| 包 ```json 围栏 / 先说两句 / 连吐两个 JSON | `_extract_json` 用 `raw_decode` 只取第一个完整对象 | `story.world` 曾因两段 JSON 拼接报 Extra data |
+| 字段不合契约 | 把 Pydantic 逐条错误喂回模型改一次，温度降到 0.2 | 修复轮 1~2/14，基本一次改对 |
+| 输出被 token 截断 | `finish_reason=length` 或空正文时预算加倍重试一次，`_llm.budgetDoubled` 留痕 | 曾 3/14 环节因空正文降级，现为 0 |
+| 两次都不合规 | 抛 `ContractViolation`，writer 回退 mock 并在 `_meta.degraded` 写明原因 | 不静默降级 |
+
+**判据必须跟着收窄。** 一期按阶段挂判据（所有 `market.*` 共用一份 payload），拆环节后 `market.topic` 的产物里没有 `comparables` 字段，会被自己的判据判成失败。改成 `RULES_BY_STEP` 按 stepKey 精确挂载，`RULES` 只兜底。判据 7 → 17 条，新增的全是**契约管不了的跨字段关系**：连续同景别、运动镜头占比、锚点重复、锁定特征可见性、台词长度。字段存在性、类型、枚举这些契约已经保证了，判据再查一遍是浪费。
+
+**两条判据口径被实测推翻并修正**（这是本次最有价值的发现）：
+
+- `shot.one_action` 原先按逗号切分动作，把「周敬之垂下眼，一只手按住钥匙串」判成多动作，**25 镜里误伤 10 镜**。中文动作描写必然用逗号连修饰。改按分号/句号切——那是作者明确表示「这是两件事」的记号。
+- `asset.locked_visible` 改了两版。第一版要求 `locked` 特征字面出现在 `look` 里，「左眉旧疤」对不上「左眉骨上一道旧疤」。第二版改成二字片段重合，又被「驼背」对「背驼得厉害」打死——词序一调片段全废。最终改成**字符覆盖率 ≥ 60%**：「驼背」两字都在 → 过；「墨玉扳指」若描述里压根没提 → 0%，抓得住。宁可漏判，不可错杀——漏判由 P2-3 语义评审兜，错杀会让整条环节转人工。
+
+这两条说明同一件事：**机判只该判「有没有」，不该判「怎么写」**。凡是需要理解同义词和语序的，机判一定会误伤，该留给语义评审。
+
+**mock 也走契约。** `agents/mock_payloads.py` 是 15 份合规样例，mock 引擎直接拿它当产物。拆环节后随手捏 mock 结构会被自己的判据打回，离线回归等于失效。演示用的「初审→打回→修订」闭环改由 `inject_deficit` 只对三个环节注入定向缺陷，一处集中，不再到处留坑。
+
+**修订是真的改正文。** `revise()` 原先只改 `_meta` 和硬编码修补。分镜环节现在真调 `board.revise` 提示词，只接受被打回镜号的新版本，其余镜头一律不动，`_meta.revisedShots` 记下改了哪几镜。
+
+**契约别设无谓的上限。** 第一版把 `protagonist` 限 80 字、`rules` 限 5 条、`timeOfDay` 限 2 字，结果「夜」这种单字场景被拒、6 条规则被拒，白烧修复轮。现在只对真规格设硬边界（单镜 3–15 秒、枚举值、对标 ≥2），数量上限一律给足余量。
+
+**怎么验：**
+
+```bash
+.venv/Scripts/python.exe backend/python/tests/test_contracts.py        # 16 条契约测试，离线
+.venv/Scripts/python.exe backend/python/agent_runtime/runtime.py --check-prompts
+.venv/Scripts/python.exe scripts/chain_check.py --offline              # 只验装订，不花钱
+LLM_MODE=real .venv/Scripts/python.exe scripts/chain_check.py          # 真跑 14 环节，约 4 分钟
+```
 
 ## 三、批次与依赖
 

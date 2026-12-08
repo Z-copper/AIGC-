@@ -46,6 +46,9 @@ class LlmReply:
     purpose: str = "generate"
     attempts: int = 1
     finish_reason: str = ""
+    # 输出预算被加倍过。记账要看得见——一次加倍等于多花一份钱，
+    # 不标出来就没法回答「这个环节为什么这么贵」。
+    budget_doubled: bool = False
 
     def usage(self) -> dict:
         return {
@@ -107,19 +110,20 @@ class LlmProvider:
         return self.judge_model if purpose == "judge" else self.model
 
     def complete(self, system: str, user: str, max_tokens: int = 1024,
-                 purpose: str = "generate", temperature: float = 0.7) -> LlmReply:
+                 purpose: str = "generate", temperature: float = 0.7,
+                 json_mode: bool = False) -> LlmReply:
         if not self.real:
             text = f"[mock] {system.splitlines()[0][:40]} :: {user[:60]}"
             reply = LlmReply(text=text, tokens_in=len(user) // 2, tokens_out=len(text),
                              model="mock", purpose=purpose, finish_reason="mock")
             self.stats.add(reply)
             return reply
-        reply = self._call(system, user, max_tokens, purpose, temperature)
+        reply = self._call(system, user, max_tokens, purpose, temperature, json_mode)
         self.stats.add(reply)
         return reply
 
     def _call(self, system: str, user: str, max_tokens: int,
-              purpose: str, temperature: float) -> LlmReply:
+              purpose: str, temperature: float, json_mode: bool = False) -> LlmReply:
         import httpx
 
         model = self.model_for(purpose)
@@ -132,6 +136,10 @@ class LlmProvider:
             "max_tokens": max(max_tokens, MIN_MAX_TOKENS),
             "temperature": temperature,
         }
+        if json_mode:
+            # json_object 让平台侧保证合法 JSON，省掉「模型先寒暄两句」的解析失败。
+            # 注意它只保证语法合法，不保证字段对——字段还是靠 Pydantic 兜。
+            payload["response_format"] = {"type": "json_object"}
         headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
         url = f"{self.base_url}/v1/chat/completions"
 

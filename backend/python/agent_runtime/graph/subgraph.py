@@ -41,7 +41,7 @@ def stage_of(task_type: str) -> str:
 
 
 def build_graph(assembler: Assembler, llm: LlmProvider, out_dir, max_revision: int = MAX_REVISION):
-    writer = MockWriter(llm)
+    writer = MockWriter(llm, out_dir)
 
     def router(state: State) -> State:
         task = state["task"]
@@ -60,11 +60,11 @@ def build_graph(assembler: Assembler, llm: LlmProvider, out_dir, max_revision: i
         task = state["task"]
         draft = writer.write(state["stage"], task["taskType"], state["revision"],
                             state.get("rules_text", ""), task.get("humanComment", ""),
-                            task.get("variables") or {})
+                            task.get("variables") or {}, task.get("runNo", ""))
         return {"draft": draft}
 
     def judge_node(state: State) -> State:
-        results = run_all(state["stage"], state["draft"])
+        results = run_all(state["stage"], state["draft"], state["task"]["taskType"])
         return {"judge_results": [r.as_dict() for r in results],
                 "judge_summary": summarise(results)}
 
