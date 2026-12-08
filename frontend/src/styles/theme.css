@@ -277,9 +277,13 @@ body {
   font-size: var(--fs-11); padding: 3px 9px; border-radius: var(--r-pill);
   background: rgba(23, 33, 31, 0.58); color: #dfe7e6;
 }
+/* .play 原来和 .ph 一样是 inset:0 居中，两段文字直接叠在一起。
+   深色主题下都是暗灰细字，看不太出来；浅色下就糊成一团。挪到右下角，
+   和右上 badge、左下 shots 形成四角布局，中间留给阶段文字。 */
 .cover .play {
-  position: absolute; inset: 0; display: grid; place-items: center;
-  color: var(--text-2); font-size: var(--fs-12);
+  position: absolute; right: var(--s-2); bottom: var(--s-2);
+  font-size: var(--fs-11); padding: 3px 9px; border-radius: var(--r-pill);
+  background: rgba(23, 33, 31, 0.58); color: #dfe7e6;
 }
 
 /* ---------- 控件 ---------- */
