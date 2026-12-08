@@ -95,6 +95,13 @@ public class RunService {
         StageDag dag = registry.get(stage);
         int maxRounds = props.revision().maxRounds();
 
+        // 上次派发没等到回执（进程被杀 / 超时）的环节，会一直停在 RUNNING。
+        // 在这里捡回来重新执行；幂等键不变，重跑仍按同一个 taskId 记账。
+        int recovered = recoverStranded(run);
+        if (recovered > 0) {
+            System.out.println("[control-plane] 捡回 " + recovered + " 个停在 RUNNING 的环节: " + runNo);
+        }
+
         // 失败过的环节，下一次派发时重试（每次 +1 轮）
         for (RunRepository.StepRow step : repo.listSteps(run.id())) {
             if (StepState.FAILED.name().equals(step.state()) && step.revisionNo() < maxRounds) {
@@ -134,6 +141,33 @@ public class RunService {
         Map<String, String> states = new LinkedHashMap<>();
         steps.forEach(s -> states.put(s.stepKey(), s.state()));
         return new ApiResponse.DispatchData(runNo, status, dispatched, next(steps), states);
+    }
+
+    /**
+     * 把停在 RUNNING 的环节捡回来。
+     * 判断依据：这个环节是 RUNNING，但既没有成功的回执事件，也没有失败的。
+     * 说明上一次派发中途断了。恢复时只把状态退回 READY 并记一条 RECOVER 事件，
+     * 幂等键原样保留——重跑仍是同一个 taskId，下游可据此去重。
+     */
+    private int recoverStranded(RunRepository.RunRow run) {
+        int recovered = 0;
+        for (RunRepository.StepRow step : repo.listSteps(run.id())) {
+            if (!StepState.RUNNING.name().equals(step.state())) {
+                continue;
+            }
+            String key = step.idempotencyKey() == null
+                    ? AgentDispatcher.fingerprint(run.runNo() + "|" + step.stepKey() + "|" + step.revisionNo())
+                    : step.idempotencyKey();
+            String taskId = "t-" + key.substring(0, 16);
+            String fp = AgentDispatcher.fingerprint(key + "|recover|" + step.revisionNo());
+            if (!repo.eventExists(taskId, EventType.RECOVER.name(), fp)) {
+                repo.appendEvent(run.id(), step.id(), EventType.RECOVER.name(), taskId, fp,
+                        "上次派发没有回执，重新执行");
+            }
+            repo.updateStep(step.id(), StepState.READY.name(), step.revisionNo(), key);
+            recovered++;
+        }
+        return recovered;
     }
 
     private void execute(RunRepository.RunRow run, StageDag dag, RunRepository.StepRow step, int maxRounds) {

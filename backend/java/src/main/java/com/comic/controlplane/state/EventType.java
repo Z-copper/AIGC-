@@ -11,6 +11,7 @@ public enum EventType {
     INSUFFICIENT,    // 证据不足，重试
     RETRY,           // 重试
     REVISION_CAP,    // 修订用尽，转人工
+    RECOVER,         // 上次派发没回执（进程被杀），重新捡回执行
     GATE_APPROVE,    // 人工确认放行
     GATE_REVISE,     // 人工打回，附意见
     ASSET_APPROVE,   // 单个角色外观审查通过

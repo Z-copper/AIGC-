@@ -11,6 +11,9 @@ const JUDGES = [
   { id: 'shot.one_action', desc: '一镜只写一个可拍动作', fails: 5 },
   { id: 'shot.camera_motivation', desc: '写运镜必须给动机', fails: 9 },
   { id: 'asset.anchor_required', desc: '角色必须有锚点', fails: 0 },
+  { id: 'market.comparables', desc: '对标作品至少 2 个', fails: 3 },
+  { id: 'story.episode_turn', desc: '每集必须有转折', fails: 4 },
+  { id: 'media.budget_ceiling', desc: '预估不得超预算上限', fails: 0 },
 ]
 
 export default function AdminRules() {
@@ -19,7 +22,7 @@ export default function AdminRules() {
       eyebrow="OPS · 规则与判据"
       title="规则块与判据"
       sub="规则块按优先级塞进提示词，超预算整块丢弃；判据能机判的先行"
-      right={<span className="chip info">3 块规则 · 4 条判据</span>}
+      right={<span className="chip info">3 块规则 · 7 条判据</span>}
     >
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--s-5)' }}>
         <div>
@@ -61,7 +64,7 @@ export default function AdminRules() {
             ))}
           </div>
           <div className="t-11" style={{ marginTop: 'var(--s-3)' }}>
-            第一期只落了 4 条可机判的；原资料的 138 条在第二期补齐。
+            第一期只落了 7 条可机判的；原资料的 138 条在第二期补齐。
           </div>
         </div>
       </div>

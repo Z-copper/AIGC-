@@ -93,6 +93,23 @@ curl -X POST localhost:8080/api/runs/<runNo>/gates/market.report/decision \
   -H "Content-Type: application/json" -d '{"decision":"APPROVE","comment":"可以"}'
 ```
 
+## 自检
+
+服务起来之后，跑一遍接口冒烟（正常路径 + 各种错路，共 21 条断言）：
+
+```bash
+.venv/Scripts/python.exe scripts/smoke_test.py
+```
+
+前端另有两项离线检查：
+
+```bash
+cd frontend
+npm run typecheck     # 类型
+npm run check:render  # 13 条路由真渲染一遍
+npm run snapshot      # 生成 docs/preview/ 静态快照，可直接看版式
+```
+
 ## 版本控制
 
 两个远程仓库，`main` 分支保持一致：
@@ -115,7 +132,8 @@ git push gitee main
 
 - **不接真模型**：Agent 与网关全是 Mock，产物结构真实、正文占位，不花钱。
   `LLM_MODE=real` + `DEEPSEEK_API_KEY` 是留给第二期的开关，第一期不设也能跑。
-- **判据只有 4 条**：可机判的先行，原资料的 138 条第二期补。
+- **判据只有 7 条**：分镜 4 条（时长区间、一镜一动作、运镜动机、锚点必填），
+  市场 / 故事 / 媒体各 1 条；原资料的 138 条第二期补。
 - **评测用例 4 条**：验证「初审 → 打回 → 修订 → 通过」闭环，254 条第二期补。
 - **只出引用不拉正文**：下游靠 `ref://类型/run/步骤` 拿上游产物，库里不存正文。
 - **单写者**：只有控制面写 SQLite（连接池收敛为 1，WAL + busy_timeout），
