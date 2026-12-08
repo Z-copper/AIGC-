@@ -17,6 +17,10 @@ frontend/node_modules/
 frontend/dist/
 frontend/.vite/
 frontend/.tmp/
+frontend/*.tsbuildinfo
+
+# 本地临时目录（截图、脚本中间产物）
+.tmp/
 
 # SQLite 运行时库（开发库不入库；schema.sql 入库）
 *.db
