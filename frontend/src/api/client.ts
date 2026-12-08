@@ -61,6 +61,116 @@ export type CastView = {
   members: CastMember[]
 }
 
+/** 故事阶段。角色既能来自文字设定，也能来自定妆图，两边按 anchor 并在一起。 */
+export type StoryCharacter = {
+  anchor: string
+  name: string
+  role?: string
+  look: string
+  ageBand?: string
+  /** 出图时不许变的特征 */
+  locked?: string[]
+  /** story=文字设定里有；cast=只有定妆图见过，没见过文字 */
+  source: 'story' | 'cast'
+  decision: 'APPROVE' | 'REVISE' | 'PENDING' | 'NONE'
+  comment: string
+  /** 正/侧/背。真图是 http(s)，mock 是 mock:// —— 页面必须区分，不能把 mock 当图显示 */
+  views: Record<string, string>
+}
+
+export type StoryPremise = {
+  logline?: string
+  genre?: string
+  dilemma?: string
+  twist?: string
+  tone?: string
+  protagonist?: { name?: string; want?: string; wound?: string; flaw?: string }
+}
+
+export type StoryEpisode = {
+  no: number
+  title: string
+  summary: string
+  turn: string
+  hook: string
+}
+
+export type PositioningView = {
+  positioning: string
+  differentiation: string
+  formatSpec: {
+    aspectRatio: string
+    episodeMinutes: number
+    shotCountRange: string
+  }
+  riskNotes?: string[]
+}
+
+export type StoryView = {
+  runNo: string
+  /** 三个文本产物是否有真的存在。false 时页面显示「还没跑到」而不是空表 */
+  live: boolean
+  premise: StoryPremise | null
+  episodes: StoryEpisode[]
+  characters: StoryCharacter[]
+  /** market.positioning 产物：目标时长=单集分钟×集数，没跑到该环节时为 null */
+  positioning: PositioningView | null
+  approved: number
+  total: number
+  castAvailable: boolean
+}
+
+export type BoardShot = {
+  no: number
+  size: string
+  durationSec: number
+  action: string
+  cameraMove: string
+  cameraReason: string
+  transition: string
+  anchor: string
+  aiFlag: boolean
+}
+
+export type BoardView = {
+  runNo: string
+  live: boolean
+  episodeNo?: number
+  shots?: BoardShot[]
+  shotCount?: number
+  totalDurationSec?: number
+  characters?: { name: string; anchor: string }[]
+}
+
+export type MediaClip = {
+  shotNo: number
+  provider: string
+  durationSec: number
+  credit: number
+}
+
+export type MediaView = {
+  runNo: string
+  live: boolean
+  clips?: MediaClip[]
+  estimateCredit?: number
+  budgetCredit?: number
+  totalCredit?: number
+}
+
+export type PackageFile = {
+  name: string
+  kind: 'image' | 'video' | 'data' | 'other'
+  aiGenerated: boolean
+  sizeBytes: number
+}
+
+export type PackageView = {
+  runNo: string
+  live: boolean
+  files?: PackageFile[]
+}
+
 export type BudgetView = {
   limit: number
   reserved: number
@@ -232,6 +342,11 @@ export const api = {
 
   /** 人物外观审查：出完定妆图后逐个角色确认 */
   cast: (runNo: string) => request<CastView>(`/api/runs/${runNo}/cast`),
+
+  story: (runNo: string) => request<StoryView>(`/api/runs/${runNo}/story`),
+  board: (runNo: string) => request<BoardView>(`/api/runs/${runNo}/board`),
+  mediaView: (runNo: string) => request<MediaView>(`/api/runs/${runNo}/media`),
+  packageView: (runNo: string) => request<PackageView>(`/api/runs/${runNo}/package`),
 
   budget: (runNo: string) => request<BudgetView>(`/api/runs/${runNo}/budget`),
 

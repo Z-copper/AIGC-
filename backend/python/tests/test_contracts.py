@@ -81,14 +81,19 @@ class TestSamplesPassContracts(unittest.TestCase):
                                  f"{step} 一次就没过，说明契约或样例有问题")
 
     def test_judges_do_not_reject_golden_samples(self):
-        """契约过了但判据打回，说明两套规则对不上，必须当场发现。"""
+        """契约过了但 BLOCK 判据打回，说明两套规则对不上，必须当场发现。
+
+        WARN 级不在此列：黄金样例是最小化样例，规模/风格类 WARN 打回它
+        等于把最小样当真实产物要求。BLOCK 只挂结构与外键类判据。
+        """
         for step, payload in SAMPLES.items():
             with self.subTest(step=step):
                 stage = step.split(".")[0]
                 results = run_all(stage, payload, step)
-                failed = [r for r in results if not r.passed]
+                failed = [r for r in results
+                          if not r.passed and getattr(r, "severity", "BLOCK") == "BLOCK"]
                 self.assertFalse(failed,
-                                 f"{step} 合规样例被判据打回："
+                                 f"{step} 合规样例被 BLOCK 判据打回："
                                  + "；".join(f"{r.rule_id}:{r.message}" for r in failed))
 
 
@@ -185,3 +190,129 @@ class TestPromptLibrary(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class TestStoryboardSpec(unittest.TestCase):
+    """P2-4 分镜规格引擎：修得过的不进修订回环。"""
+
+    def _shot(self, no, size="中景", dur=5.0, action="他抬头看钟", move="固定", reason="", anchor="@SCN-01"):
+        return {"no": no, "size": size, "durationSec": dur, "action": action,
+                "cameraMove": move, "cameraReason": reason, "anchor": anchor}
+
+    def test_duration_clamped(self):
+        from board.spec import enforce_storyboard_spec
+        payload = {"shots": [self._shot(1, dur=1.0), self._shot(2, dur=20.0)]}
+        out, fixes = enforce_storyboard_spec(payload)
+        self.assertEqual(out["shots"][0]["durationSec"], 3.0)
+        self.assertEqual(out["shots"][1]["durationSec"], 15.0)
+        self.assertTrue(any("夹紧到 3.0s" in f for f in fixes))
+        self.assertTrue(any("夹紧到 15.0s" in f for f in fixes))
+
+    def test_multi_action_trimmed(self):
+        from board.spec import enforce_storyboard_spec
+        payload = {"shots": [self._shot(1, action="他推门；他坐下；他叹气")]}
+        out, fixes = enforce_storyboard_spec(payload)
+        self.assertEqual(out["shots"][0]["action"], "他推门")
+        self.assertTrue(any("一镜多动作" in f for f in fixes))
+
+    def test_camera_without_reason_downgraded(self):
+        from board.spec import enforce_storyboard_spec
+        payload = {"shots": [self._shot(1, move="推", reason="")]}
+        out, fixes = enforce_storyboard_spec(payload)
+        self.assertEqual(out["shots"][0]["cameraMove"], "固定")
+
+    def test_size_run_broken(self):
+        from board.spec import enforce_storyboard_spec
+        payload = {"shots": [self._shot(i, size="特写") for i in range(1, 5)]}
+        out, _ = enforce_storyboard_spec(payload)
+        sizes = [s["size"] for s in out["shots"]]
+        runs, run = [], 1
+        for i in range(1, len(sizes)):
+            run = run + 1 if sizes[i] == sizes[i - 1] else 1
+            runs.append(run)
+        self.assertTrue(max(runs) < 3, f"同景别连跑未打断：{sizes}")
+
+    def test_camera_ratio_budget(self):
+        from board.spec import enforce_storyboard_spec
+        shots = [self._shot(1, move="推", reason="强调反应") for _ in range(6)]
+        shots += [self._shot(i) for i in range(7, 13)]
+        out, fixes = enforce_storyboard_spec(payload := {"shots": shots})
+        moving = [s for s in out["shots"] if s["cameraMove"] not in ("", "固定")]
+        self.assertLessEqual(len(moving) / len(out["shots"]), 0.34)
+
+    def test_empty_payload_safe(self):
+        from board.spec import enforce_storyboard_spec
+        out, fixes = enforce_storyboard_spec({})
+        self.assertEqual(out, {})
+        self.assertEqual(fixes, [])
+
+    def test_fixes_recorded_in_payload(self):
+        from board.spec import enforce_storyboard_spec
+        payload = {"shots": [self._shot(1, dur=1.0)]}
+        out, _ = enforce_storyboard_spec(payload)
+        self.assertIn("_specFixes", out)
+
+
+class TestSemanticReview(unittest.TestCase):
+    """P2-3 语义评审：评审器挂了不阻塞生产。"""
+
+    def _fake_llm(self, text=None, real=True, raise_exc=None):
+        class Fake:
+            pass
+        f = Fake()
+        f.real = real
+        if raise_exc:
+            def complete(*a, **k):
+                raise raise_exc
+        else:
+            def complete(*a, **k):
+                from providers.llm import LlmReply
+                return LlmReply(text=text or "", tokens_in=10, tokens_out=20, model="m", purpose="judge")
+        f.complete = complete
+        return f
+
+    GOOD = ('{"verdict": "warn", "score": 82, "problems": ['
+            '{"aspect": "节奏", "quote": "第三集开头", "issue": "入题慢", "suggestion": "前置冲突"}],'
+            ' "summary": "整体成立，入题偏慢"}')
+
+    def test_review_parses_good_json(self):
+        from judges.semantic import review_payload, render_review_note
+        llm = self._fake_llm(text=self.GOOD)
+        review = review_payload("story.script", {"scenes": []}, llm)
+        self.assertIsNotNone(review)
+        self.assertEqual(review["verdict"], "warn")
+        note = render_review_note(review, True)
+        self.assertNotIn("不通过", note)
+
+    def test_fail_triggers_rework(self):
+        from judges.semantic import render_review_note
+        note = render_review_note({"verdict": "fail", "score": 55, "summary": "断裂",
+                                   "problems": [{"aspect": "逻辑", "quote": "", "issue": "因果断裂", "suggestion": "补铺垫"}]},
+                                  True)
+        self.assertIn("不通过", note)
+
+    def test_reviewer_failure_returns_none(self):
+        from judges.semantic import review_payload
+        llm = self._fake_llm(raise_exc=RuntimeError("boom"))
+        self.assertIsNone(review_payload("story.script", {"scenes": []}, llm))
+
+    def test_mock_mode_skips(self):
+        from judges.semantic import review_payload
+        llm = self._fake_llm(real=False)
+        self.assertIsNone(review_payload("story.script", {}, llm))
+
+    def test_non_text_step_skips(self):
+        from judges.semantic import review_payload
+        llm = self._fake_llm(text=self.GOOD)
+        self.assertIsNone(review_payload("board.storyboard", {}, llm))
+
+    def test_garbage_json_returns_none(self):
+        from judges.semantic import review_payload
+        llm = self._fake_llm(text="这不是JSON")
+        self.assertIsNone(review_payload("story.script", {}, llm))
+
+    def test_semantic_steps_covered(self):
+        from judges.semantic import SEMANTIC_STEPS
+        for step in ("story.premise", "story.outline", "story.episodes", "story.script", "story.characters"):
+            self.assertIn(step, SEMANTIC_STEPS)
+

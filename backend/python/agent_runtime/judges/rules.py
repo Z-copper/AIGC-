@@ -19,18 +19,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable, Dict, List
 
+from judges.rules_ext import EXTRA_FALLBACK, EXTRA_RULE_META, EXTRA_RULES_BY_STEP, GLOBAL_RULES
+
 MIN_SHOT_SEC, MAX_SHOT_SEC = 3.0, 15.0
 MAX_SAME_SIZE_RUN = 3  # 连续同景别超过这个数就腻了
 
 
-@dataclass
-class JudgeResult:
-    rule_id: str
-    passed: bool
-    message: str = ""
-
-    def as_dict(self) -> dict:
-        return {"ruleId": self.rule_id, "passed": self.passed, "message": self.message}
+from judges.base import JudgeResult  # noqa: F401  公共层，保持向后兼容的再导出
 
 
 def _shots(payload: dict) -> List[dict]:
@@ -259,12 +254,52 @@ RULES_BY_STEP: Dict[str, List[Callable[[dict], JudgeResult]]] = {
 }
 
 # 兜底：未登记环节按阶段走。保留是为了 media 等非文本环节还能被检查。
-RULES: Dict[str, List[Callable[[dict], JudgeResult]]] = {
+_BASE_FALLBACK: Dict[str, List[Callable[[dict], JudgeResult]]] = {
     "market": [rule_report_sources],
     "story": [rule_outline_turns],
     "board": _SHOTS_RULES + [rule_anchor_bound],
     "media": [rule_budget_ceiling],
 }
+
+def _merge_dicts(*sources: Dict[str, List[Callable[[dict], JudgeResult]]]
+                 ) -> Dict[str, List[Callable[[dict], JudgeResult]]]:
+    """多个判据注册表按 key 聚合合并；同 key 内按注册顺序去重（先注册优先）。
+
+    踩坑记录：第一版按「先骨架全部 key、再扩充全部 key」的顺序往 merged 里
+    塞，扩充表对同名 key 直接整个覆盖，17 条骨架判据全被顶掉——单元测试
+    只测了扩充判据所以没抓到，是自检计数对不上账才暴露的。
+    """
+    grouped: Dict[str, List[Callable[[dict], JudgeResult]]] = {}
+    for src in sources:
+        for key, funcs in src.items():
+            grouped.setdefault(key, []).extend(funcs)
+    merged: Dict[str, List[Callable[[dict], JudgeResult]]] = {}
+    for key, funcs in grouped.items():
+        seen, out = set(), []
+        for f in funcs:
+            rid = f({}).rule_id
+            if rid not in seen:
+                seen.add(rid)
+                out.append(f)
+        merged[key] = out
+    return merged
+
+
+def _merge_step_rules() -> Dict[str, List[Callable[[dict], JudgeResult]]]:
+    merged = _merge_dicts(RULES_BY_STEP, EXTRA_RULES_BY_STEP)
+    # 全局判据追加到每个环节尾部：有 stepKey 时不走兜底，global 必须显式追加
+    for key, funcs in merged.items():
+        have = {f({}).rule_id for f in funcs}
+        merged[key] = funcs + [g for g in GLOBAL_RULES if g({}).rule_id not in have]
+    return merged
+
+
+def _merge_fallback() -> Dict[str, List[Callable[[dict], JudgeResult]]]:
+    return _merge_dicts(_BASE_FALLBACK, EXTRA_FALLBACK)
+
+
+RULES_BY_STEP = _merge_step_rules()
+RULES = _merge_fallback()
 
 
 def run_all(stage: str, payload: dict, step_key: str = "") -> List[JudgeResult]:
@@ -275,13 +310,22 @@ def run_all(stage: str, payload: dict, step_key: str = "") -> List[JudgeResult]:
 
 
 def summarise(results: List[JudgeResult]) -> str:
-    failed = [r for r in results if not r.passed]
+    """BLOCK 未过 = 打回；WARN 未过 = 留痕放行。账分开记，混在一起没人看。"""
     if not results:
         return "无适用判据"
-    if not failed:
-        return f"判据 {len(results)}/{len(results)} 通过"
-    return f"判据 {len(results) - len(failed)}/{len(results)} 通过；" + \
-           "；".join(f"{r.rule_id}: {r.message}" for r in failed)
+    block_fail = [r for r in results if not r.passed and r.severity == "BLOCK"]
+    warn_fail = [r for r in results if not r.passed and r.severity == "WARN"]
+    parts = [f"判据 {len(results) - len(block_fail) - len(warn_fail)}/{len(results)} 通过"]
+    if block_fail:
+        parts.append("打回：" + "；".join(f"{r.rule_id}: {r.message}" for r in block_fail))
+    if warn_fail:
+        parts.append("提醒：" + "；".join(f"{r.rule_id}: {r.message}" for r in warn_fail[:4]))
+    return "；".join(parts)
+
+
+def blocking_failures(results: List[JudgeResult]) -> List[JudgeResult]:
+    """给执行流用：只有 BLOCK 未过才触发修订回环。"""
+    return [r for r in results if not r.passed and r.severity == "BLOCK"]
 
 
 def all_rule_ids() -> List[str]:
@@ -377,9 +421,11 @@ RULE_META: Dict[str, Dict[str, str]] = {
 
 def dump_rule_meta() -> List[Dict[str, str]]:
     """导出全部判据元数据，供控制面写 judge_rule 表。"""
+    merged_meta = dict(RULE_META)
+    merged_meta.update(EXTRA_RULE_META)
     out = []
     for rule_id in all_rule_ids():
-        meta = RULE_META.get(rule_id, {})
+        meta = merged_meta.get(rule_id, {})
         out.append({
             "ruleCode": rule_id,
             "scope": meta.get("scope", "SHOT"),

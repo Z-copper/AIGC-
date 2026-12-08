@@ -148,8 +148,9 @@ public class RunService {
                 if (fresh == null || !StepState.READY.name().equals(fresh.state())) {
                     continue;
                 }
+                Prepared prepared;
                 try {
-                    tx.executeWithoutResult(s -> execute(run, dag, fresh, maxRounds));
+                    prepared = tx.execute(s -> prepare(run, dag, fresh, maxRounds));
                 } catch (ApiError e) {
                     // 预算不够：环节事务已回滚，刹车状态跟着没了，得单独补一刀再往上抛
                     if (e.getMessage() != null && e.getMessage().contains("预算")) {
@@ -157,6 +158,24 @@ public class RunService {
                     }
                     throw e;
                 }
+                // 模型调用必须在事务外：单连接 SQLite，事务里等模型十秒等于把整个控制面锁死；
+                // 实测调度线程在事务中 spawn 子进程还会被系统直接以退出码 5 拒掉。
+                final int actual;
+                final ResultEnvelope result;
+                try {
+                    actual = invokeOutside(run, prepared);
+                    result = dispatcher.dispatch(prepared.envelope());
+                } catch (RuntimeException e) {
+                    tx.executeWithoutResult(s -> {
+                        budgetService.release(run.id(), prepared.reserved());
+                        repo.appendEvent(run.id(), prepared.stepId(), EventType.BUDGET_RELEASE.name(),
+                                prepared.taskId(),
+                                AgentDispatcher.fingerprint(prepared.taskId() + "|release|" + prepared.reserved()),
+                                "下单/派发失败，释放预占 " + prepared.reserved());
+                    });
+                    throw e;
+                }
+                tx.executeWithoutResult(s -> settle(run, prepared, result, actual, maxRounds));
                 dispatched++;
             }
             tx.executeWithoutResult(s -> promote(run, dag));
@@ -257,7 +276,19 @@ public class RunService {
         return i == j ? 0 : Integer.parseInt(text.substring(i, j));
     }
 
-    private void execute(RunRepository.RunRow run, StageDag dag, RunRepository.StepRow step, int maxRounds) {
+    /**
+     * 一次派发拆成三段，中间那段绝对不能待在事务里。
+     *
+     * 实测：在事务里直接调模型（十秒级外部调用）时，调度线程连 Python 子进程都拉不起来，
+     * 一律在 30 毫秒内以退出码 5 结束、没有任何输出；同一条派发代码放到 HTTP 线程里跑就正常。
+     * 更根本的问题是 SQLite 连接池只有一个，事务里等模型十秒，等于把整个控制面锁死十秒。
+     * 所以：事务内只做「预占 + 改状态 + 攒信封」，提交后再调模型，结果另起事务落库。
+     */
+    private record Prepared(long stepId, String taskId, String key, int revisionNo,
+                            boolean gate, int reserved, MediaPlan plan, TaskEnvelope envelope) {
+    }
+
+    private Prepared prepare(RunRepository.RunRow run, StageDag dag, RunRepository.StepRow step, int maxRounds) {
         DagNode node = dag.node(step.stepKey());
 
         List<ArtifactRef> upstream = new ArrayList<>();
@@ -281,21 +312,6 @@ public class RunService {
                     AgentDispatcher.fingerprint(taskId + "|reserve|" + reserved),
                     "预占 " + reserved + " 积分" + (plan.note().isBlank() ? "" : "（" + plan.note() + "）"));
         }
-        // 非媒体环节没有网关账单，按 DAG 定额实扣；媒体环节用网关返回的实扣额覆盖。
-        // 之前这里写死 0，导致文本环节「预占 2、实扣 0」，跑了半天花费一直是 0。
-        int actual = reserved;
-        try {
-            if (plan.gatewayCall() != null) {
-                actual = gateway.generate(run.runNo(), plan.gatewayCall().channel(),
-                        plan.gatewayCall().count(), plan.gatewayCall().totalSeconds());
-            }
-        } catch (RuntimeException e) {
-            actual = 0;
-            budgetService.release(run.id(), reserved);
-            repo.appendEvent(run.id(), step.id(), EventType.BUDGET_RELEASE.name(), taskId,
-                    AgentDispatcher.fingerprint(taskId + "|release|" + reserved), "网关下单失败，释放预占");
-            throw e;
-        }
 
         if (!repo.eventExists(taskId, EventType.DISPATCH.name(), key)) {
             repo.appendEvent(run.id(), step.id(), EventType.DISPATCH.name(), taskId, key, null);
@@ -304,36 +320,53 @@ public class RunService {
 
         TaskEnvelope envelope = TaskEnvelope.of(taskId, key, step.stepKey(), run.runNo(),
                 step.revisionNo(), upstream, reserved, comment, variablesOf(run));
-        ResultEnvelope result = dispatcher.dispatch(envelope);
+        return new Prepared(step.id(), taskId, key, step.revisionNo(), step.gate(), reserved, plan, envelope);
+    }
 
+    /** 事务外调用：媒体环节先问网关要实扣额，再派模型。返回实扣额。 */
+    private int invokeOutside(RunRepository.RunRow run, Prepared p) {
+        GatewayCall call = p.plan().gatewayCall();
+        if (call == null) {
+            // 非媒体环节没有网关账单，按 DAG 定额实扣；媒体环节用网关返回的实扣额覆盖。
+            return p.reserved();
+        }
+        return gateway.generate(run.runNo(), call.channel(), call.count(), call.totalSeconds());
+    }
+
+    /** 结果落库：判据结论、产物引用、结算、token 记账。 */
+    private void settle(RunRepository.RunRow run, Prepared p, ResultEnvelope result, int actual, int maxRounds) {
         StateMachine.AfterResult after = StateMachine.afterResult(
-                step.gate(), result.status(), step.revisionNo(), maxRounds);
+                p.gate(), result.status(), p.revisionNo(), maxRounds);
 
         String fp = after.event() == EventType.SUCCEED && result.payloadFp() != null
-                ? result.payloadFp() : key;
+                ? result.payloadFp() : p.key();
 
-        if (!repo.eventExists(taskId, after.event().name(), fp)) {
-            repo.appendEvent(run.id(), step.id(), after.event().name(), taskId, fp, null);
+        if (!repo.eventExists(p.taskId(), after.event().name(), fp)) {
+            // 成功记判据汇总（「判据 1/1 通过」），失败记失败来由（超时/退出码/stderr 摘要）。
+            // 以前这里一律写 null，失败原因全丢在子进程里，事后只能靠猜。
+            repo.appendEvent(run.id(), p.stepId(), after.event().name(), p.taskId(), fp, result.judgeSummary());
             boolean produced = after.state() == StepState.SUCCEEDED || after.state() == StepState.WAITING_GATE;
             if (produced && result.artifactRef() != null) {
-                repo.insertArtifact(run.id(), step.id(), result.artifactRef().type(),
+                repo.insertArtifact(run.id(), p.stepId(), result.artifactRef().type(),
                         result.artifactRef().toUri(), result.payloadFp() == null ? fp : result.payloadFp());
             }
         }
-        repo.updateStep(step.id(), after.state().name(), after.revisionNo(), key);
+        repo.updateStep(p.stepId(), after.state().name(), after.revisionNo(), p.key());
 
         // ---- 结算：成功按实扣，失败/没产出就释放 ----
         boolean settledOk = after.state() == StepState.SUCCEEDED
                 || after.state() == StepState.WAITING_GATE;
         if (settledOk) {
-            budgetService.settle(run.id(), reserved, actual);
-            repo.appendEvent(run.id(), step.id(), EventType.BUDGET_COMMIT.name(), taskId,
-                    AgentDispatcher.fingerprint(taskId + "|commit|" + reserved + "|" + actual),
-                    "实扣 " + actual + " 积分" + (reserved != actual ? "（释放预占差额 " + (reserved - actual) + "）" : ""));
+            budgetService.settle(run.id(), p.reserved(), actual);
+            repo.appendEvent(run.id(), p.stepId(), EventType.BUDGET_COMMIT.name(), p.taskId(),
+                    AgentDispatcher.fingerprint(p.taskId() + "|commit|" + p.reserved() + "|" + actual),
+                    "实扣 " + actual + " 积分"
+                            + (p.reserved() != actual ? "（释放预占差额 " + (p.reserved() - actual) + "）" : ""));
         } else {
-            budgetService.release(run.id(), reserved);
-            repo.appendEvent(run.id(), step.id(), EventType.BUDGET_RELEASE.name(), taskId,
-                    AgentDispatcher.fingerprint(taskId + "|release|" + reserved), "未成功，释放预占 " + reserved);
+            budgetService.release(run.id(), p.reserved());
+            repo.appendEvent(run.id(), p.stepId(), EventType.BUDGET_RELEASE.name(), p.taskId(),
+                    AgentDispatcher.fingerprint(p.taskId() + "|release|" + p.reserved()),
+                    "未成功，释放预占 " + p.reserved());
         }
 
         // ---- 文本模型用量 ----
@@ -345,9 +378,9 @@ public class RunService {
             String detail = String.format("%s calls=%d in=%d out=%d total=%d",
                     usage.mainModel().isBlank() ? "llm" : usage.mainModel(),
                     usage.calls(), usage.tokensIn(), usage.tokensOut(), usage.totalTokens());
-            String usageFp = AgentDispatcher.fingerprint(taskId + "|llm|" + usage.totalTokens());
-            if (!repo.eventExists(taskId, EventType.LLM_USAGE.name(), usageFp)) {
-                repo.appendEvent(run.id(), step.id(), EventType.LLM_USAGE.name(), taskId, usageFp, detail);
+            String usageFp = AgentDispatcher.fingerprint(p.taskId() + "|llm|" + usage.totalTokens());
+            if (!repo.eventExists(p.taskId(), EventType.LLM_USAGE.name(), usageFp)) {
+                repo.appendEvent(run.id(), p.stepId(), EventType.LLM_USAGE.name(), p.taskId(), usageFp, detail);
             }
         }
     }

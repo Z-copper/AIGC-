@@ -16,9 +16,14 @@ public record ControlPlaneProperties(
         Artifacts artifacts
 ) {
     public record AgentRuntime(String cmd, String script, long timeoutMs, String mode,
-                               List<String> mockInsufficientOnce) {
+                               String url, List<String> mockInsufficientOnce) {
+        /** 只有显式声明 subprocess / http 才真跑，其余一律按 mock。 */
         public boolean mockMode() {
-            return !"subprocess".equalsIgnoreCase(mode);
+            return !"subprocess".equalsIgnoreCase(mode) && !"http".equalsIgnoreCase(mode);
+        }
+
+        public boolean httpMode() {
+            return "http".equalsIgnoreCase(mode);
         }
 
         public List<String> insufficientOnce() {

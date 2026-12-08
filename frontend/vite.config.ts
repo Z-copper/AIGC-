@@ -8,6 +8,8 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': { target: 'http://localhost:8080', changeOrigin: true },
+      // 产物里的定妆图等静态资源也由控制面出，前端不写死后端地址
+      '/artifacts': { target: 'http://localhost:8080', changeOrigin: true },
     },
   },
 })

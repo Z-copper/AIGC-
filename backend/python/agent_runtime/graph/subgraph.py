@@ -14,7 +14,9 @@ from langgraph.graph import END, START, StateGraph
 
 from agents.writers import MockWriter, canonical_fp
 from assembler.assembler import Assembler
-from judges.rules import run_all, summarise
+from board.spec import enforce_storyboard_spec, spec_summary
+from judges.rules import blocking_failures, run_all, summarise
+from judges.semantic import render_review_note, review_payload
 from providers.llm import LlmProvider
 
 MAX_REVISION = 2  # 原资料口径：初审 + 两轮修改，两轮不过转人工
@@ -61,26 +63,36 @@ def build_graph(assembler: Assembler, llm: LlmProvider, out_dir, max_revision: i
         draft = writer.write(state["stage"], task["taskType"], state["revision"],
                             state.get("rules_text", ""), task.get("humanComment", ""),
                             task.get("variables") or {}, task.get("runNo", ""))
+        # P2-4：分镜环节在判据前先过规格引擎，能机械修的绝不进修订回环
+        if state["stage"] == "board":
+            draft, fixes = enforce_storyboard_spec(draft)
         return {"draft": draft}
 
     def judge_node(state: State) -> State:
         results = run_all(state["stage"], state["draft"], state["task"]["taskType"])
+        summary = summarise(results)
+        spec_fixes = state["draft"].get("_specFixes")
+        if spec_fixes:
+            summary = spec_summary(spec_fixes) + "；" + summary
         return {"judge_results": [r.as_dict() for r in results],
-                "judge_summary": summarise(results)}
+                "judge_summary": summary}
 
     def reviewer_node(state: State) -> State:
         """机判过了再过一道语义复核。
 
-        P2-1 只接通真实生成，语义复核仍按机判结论走：
-        PASS/FAIL 这种短回答容易被思考过程吃空 token（见 providers/llm.py 的 EMPTY_CONTENT），
-        接进来会变成随机误判。真正的语义评审在 P2-3 用足够 token 的结构化输出重做。
+        P2-3：对五个文本环节接真实语义评审。评审器自身失败返回 None
+        （跳过，不阻塞生产）；verdict=fail 才打回进修订回环，warn 放行。
         """
-        failed = [r for r in state["judge_results"] if not r["passed"]]
+        failed = [r for r in state["judge_results"]
+                  if not r["passed"] and r.get("severity", "BLOCK") == "BLOCK"]
         if failed:
             return {"review_note": "复核不通过：" + "；".join(r["message"] for r in failed)}
-        if not llm.real:
-            return {"review_note": "复核通过（mock 与机判一致，未调用模型）"}
-        return {"review_note": "复核通过（机判全过；语义复核在 P2-3 接）"}
+        step_key = state["task"]["taskType"]
+        review = review_payload(step_key, state["draft"], llm)
+        note = render_review_note(review, mechanical_ok=True)
+        if review is not None:
+            note = note + f"（消耗 {review.get('tokensOut', 0)} tok）"
+        return {"review_note": note}
 
     def reviser_node(state: State) -> State:
         rev = state["revision"] + 1
@@ -98,7 +110,9 @@ def build_graph(assembler: Assembler, llm: LlmProvider, out_dir, max_revision: i
         return {"artifact_path": str(path), "status": status}
 
     def after_judge(state: State) -> str:
-        failed = [r for r in state["judge_results"] if not r["passed"]]
+        # 只有 BLOCK 未过才打回；WARN 留痕放行，打回权留给语义评审与人工
+        failed = [r for r in state["judge_results"]
+                  if not r["passed"] and r.get("severity", "BLOCK") == "BLOCK"]
         if not failed:
             return "reviewer"
         if state["revision"] < max_revision:

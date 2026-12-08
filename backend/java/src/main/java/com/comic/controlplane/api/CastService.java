@@ -6,6 +6,8 @@ import com.comic.controlplane.state.EventType;
 import com.comic.controlplane.state.StepState;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,10 +34,10 @@ import java.util.stream.Stream;
 @Service
 public class CastService {
 
+    private static final Logger log = LoggerFactory.getLogger(CastService.class);
+
     /** 定妆图环节的步骤键。 */
     public static final String STEP_REFIMAGE = "board.refimage";
-
-    private static final Pattern ARTIFACT_FILE = Pattern.compile("board\\.refimage\\.r(\\d+)\\.json");
 
     private final RunRepository repo;
     private final ControlPlaneProperties props;
@@ -67,6 +69,7 @@ public class CastService {
         String gateState = step.map(RunRepository.StepRow::state).orElse("PENDING");
 
         Optional<JsonNode> artifact = readLatestArtifact(runNo);
+        Map<String, Map<String, String>> imageFiles = readCastImages(runNo);
         Map<String, RunRepository.ReviewRow> reviews = new LinkedHashMap<>();
         repo.reviewsAtRevision(run.id(), revision).forEach(r -> reviews.put(r.anchorCode(), r));
 
@@ -79,7 +82,8 @@ public class CastService {
                             c.path("anchor").asText(""),
                             c.path("name").asText(""),
                             c.path("look").asText(""),
-                            readViews(c.path("views")),
+                            mergeViews(readViews(c.path("views")),
+                                    imageFiles.get(c.path("anchor").asText(""))),
                             review == null ? "PENDING" : review.decision(),
                             review == null ? "" : review.comment(),
                             review == null ? "" : review.createTime()));
@@ -91,7 +95,8 @@ public class CastService {
             boolean exists = members.stream().anyMatch(m -> m.anchor().equals(review.anchorCode()));
             if (!exists) {
                 members.add(new CastMember(review.anchorCode(), review.anchorCode(), "",
-                        Map.of(), review.decision(), review.comment(), review.createTime()));
+                        mergeViews(Map.of(), imageFiles.get(review.anchorCode())),
+                        review.decision(), review.comment(), review.createTime()));
             }
         }
 
@@ -155,15 +160,26 @@ public class CastService {
 
     /** 读该运行最新的定妆图产物（按 reversion 号取最大）。 */
     public Optional<JsonNode> readLatestArtifact(String runNo) {
+        return readArtifact(runNo, STEP_REFIMAGE);
+    }
+
+    /**
+     * 按环节读产物：取该 stepKey 下 revision 最大的那份文件。
+     *
+     * 产物文件由 agent 写在 .artifacts/&lt;runNo&gt;/&lt;stepKey&gt;.r&lt;n&gt;.json，控制面只读不写。
+     * 找不到就返回空——调用方必须区分「没跑到」和「跑出了空内容」，不能把两者都当有数据。
+     */
+    public Optional<JsonNode> readArtifact(String runNo, String stepKey) {
         Path dir = Path.of(props.artifacts().dir()).toAbsolutePath().normalize().resolve(runNo);
         if (!Files.isDirectory(dir)) {
             return Optional.empty();
         }
+        Pattern pat = Pattern.compile(Pattern.quote(stepKey) + "\\.r(\\d+)\\.json");
         try (Stream<Path> files = Files.list(dir)) {
             Optional<Path> newest = files
                     .filter(Files::isRegularFile)
-                    .filter(p -> ARTIFACT_FILE.matcher(p.getFileName().toString()).matches())
-                    .max(Comparator.comparingInt(p -> revisionOf(p.getFileName().toString())));
+                    .filter(p -> pat.matcher(p.getFileName().toString()).matches())
+                    .max(Comparator.comparingInt(p -> revisionOf(pat, p.getFileName().toString())));
             if (newest.isEmpty()) {
                 return Optional.empty();
             }
@@ -173,9 +189,67 @@ public class CastService {
         }
     }
 
-    private static int revisionOf(String fileName) {
-        Matcher m = ARTIFACT_FILE.matcher(fileName);
+    private static int revisionOf(Pattern pat, String fileName) {
+        Matcher m = pat.matcher(fileName);
         return m.matches() ? Integer.parseInt(m.group(1)) : -1;
+    }
+
+    /** 产物里的 mock:// 不是图；有真文件就用真文件覆盖。 */
+    private static Map<String, String> mergeViews(Map<String, String> fromArtifact,
+                                                  Map<String, String> fromFiles) {
+        Map<String, String> out = new LinkedHashMap<>(fromArtifact);
+        if (fromFiles != null) {
+            out.putAll(fromFiles);
+        }
+        return out;
+    }
+
+    private static final List<String> VIEW_EXT = List.of("png", "jpg", "jpeg", "webp");
+
+    /**
+     * 扫 &lt;artifacts&gt;/&lt;runNo&gt;/cast/ 下按 &lt;anchor&gt;_&lt;view&gt;.&lt;ext&gt; 命名的定妆图。
+     *
+     * 「有没有真图」以文件为准，不以产物里的字符串为准：mock provider 给的是 mock://，
+     * 把它当图片塞进 img 会是个破图标，比空着更容易让人误判「已经出过图了」。
+     */
+    public Map<String, Map<String, String>> readCastImages(String runNo) {
+        Map<String, Map<String, String>> out = new LinkedHashMap<>();
+        Path dir = Path.of(props.artifacts().dir()).toAbsolutePath().normalize()
+                .resolve(runNo).resolve("cast");
+        log.debug("[cast-images] runNo={} dir={} isDir={}", runNo, dir, Files.isDirectory(dir));
+        if (!Files.isDirectory(dir)) {
+            return out;
+        }
+        try (Stream<Path> files = Files.list(dir)) {
+            for (Path f : files.toList()) {
+                String name = f.getFileName().toString();
+                int dot = name.lastIndexOf('.');
+                if (dot < 0) {
+                    continue;
+                }
+                if (!VIEW_EXT.contains(name.substring(dot + 1).toLowerCase())) {
+                    continue;
+                }
+                String stem = name.substring(0, dot);
+                int us = stem.lastIndexOf('_');
+                if (us <= 0) {
+                    continue;
+                }
+                String anchor = stem.substring(0, us);
+                // 文件名里不能带 @ 是常见做法，但角色锚点是 @CHR-01，统一补上前缀再当键
+                if (!anchor.startsWith("@")) {
+                    anchor = "@" + anchor;
+                }
+                String view = stem.substring(us + 1).toUpperCase();
+                out.computeIfAbsent(anchor, k -> new LinkedHashMap<>())
+                        .put(view, "/artifacts/" + runNo + "/cast/" + name);
+            }
+        } catch (Exception e) {
+            log.warn("[cast-images] 读取失败: {}", e.toString());
+            return out;
+        }
+        log.debug("[cast-images] 命中 {} 个角色", out.size());
+        return out;
     }
 
     private static Map<String, String> readViews(JsonNode node) {

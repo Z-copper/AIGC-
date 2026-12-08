@@ -27,10 +27,15 @@ comic:
       cmd: ${AGENT_RUNTIME_CMD:python}
       # 在 backend/java 下启动时，Agent 源码在 ../python/agent_runtime/
       script: ${AGENT_RUNTIME_SCRIPT:../python/agent_runtime/runtime.py}
-      timeout-ms: 60000
-      # mock：第一期不调真模型，Java 侧直接返回 Mock 结果
-      # subprocess：拉起 agent-runtime 子进程，按信封收发
+      # 单个环节的超时。真模型一条链里最慢的环节（分集 12 集带思考）实测 100 秒以上，
+      # 预算不足时还会自动加倍重试，60 秒必超。给到 180 秒仍是个硬上限。
+      timeout-ms: ${AGENT_TIMEOUT_MS:240000}
+      # mock：不调真模型，Java 侧直接返回 Mock 结果
+      # http：调常驻的 agent-runtime 服务（8002），推荐
+      # subprocess：每次新起一个 python 进程。Windows 下从调度线程 spawn 会被系统拒，
+      #             仅保留给排查用，正式链路走 http
       mode: ${AGENT_RUNTIME_MODE:mock}
+      url: ${AGENT_RUNTIME_URL:http://127.0.0.1:8002}
       # 演示「证据不足 → 重试」链路：这些环节在第 0 轮返回 insufficient_evidence
       mock-insufficient-once: story.review
     media-gateway:

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { api, type CastMember, type CastView } from '../api/client'
+import { api, type CastMember, type CastView, type PackageView } from '../api/client'
 import PageShell from '../components/PageShell'
 import { DEMO_CAST } from '../lib/demo'
+import { isRealImage } from '../lib/media'
 
 const VIEW_LABEL: Record<string, string> = { FRONT: '正面', SIDE: '侧面', BACK: '背面' }
 const VIEW_ORDER = ['FRONT', 'SIDE', 'BACK']
@@ -19,7 +20,7 @@ function ViewTile({
   name: string
   big?: boolean
 }) {
-  const real = Boolean(src && /^https?:/.test(src))
+  const real = isRealImage(src)
   const style = {
     height: big ? 260 : 66,
     borderRadius: 'var(--r-md)',
@@ -63,6 +64,7 @@ export default function AssetsPage() {
   const [cast, setCast] = useState<CastView>(DEMO_CAST)
   const [live, setLive] = useState(false)
   const [comment, setComment] = useState<Record<string, string>>({})
+  const [pkg, setPkg] = useState<PackageView | null>(null)
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState('')
 
@@ -71,6 +73,7 @@ export default function AssetsPage() {
       const d = await api.cast(runNo)
       setCast(d)
       setLive(true)
+      void api.packageView(runNo).then(setPkg).catch(() => setPkg(null))
     } catch {
       setLive(false) // 没有这个运行就退回占位数据，页面不白屏
     }
@@ -217,6 +220,42 @@ export default function AssetsPage() {
             </div>
           </div>
         ))}
+
+        <div className="card">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--s-2)', marginBottom: 'var(--s-2)' }}>
+            <span className="t-16">素材包</span>
+            {pkg?.live ? (
+              <span className="chip ok">{pkg.files?.length ?? 0} 个文件</span>
+            ) : (
+              <span className="chip mute">还没跑到产物落盘</span>
+            )}
+          </div>
+          <div className="t-12">
+            全部产物按运行号打包。图片与视频为 AI 生成，按《人工智能生成合成内容标识办法》，外发必须保留 AI 标识，不得抹除后冒充实拍。
+          </div>
+          {pkg?.live && (pkg.files?.length ?? 0) > 0 ? (
+            <div className="shots" style={{ marginTop: 'var(--s-3)' }}>
+              <div className="row head" style={{ gridTemplateColumns: 'minmax(0,1.6fr) 90px 110px 110px' }}>
+                <span>文件</span><span>类型</span><span>AI 标识</span><span>大小</span>
+              </div>
+              {pkg.files?.slice(0, 12).map((f) => (
+                <div key={f.name} className="row" style={{ gridTemplateColumns: 'minmax(0,1.6fr) 90px 110px 110px' }}>
+                  <span className="t-12" style={{ fontFamily: 'var(--mono)' }}>{f.name}</span>
+                  <span className="t-11">{f.kind === 'image' ? '图片' : f.kind === 'video' ? '视频' : f.kind === 'data' ? '数据' : '其他'}</span>
+                  <span>
+                    {f.aiGenerated ? <span className="chip warn">AI 生成</span> : <span className="chip mute">—</span>}
+                  </span>
+                  <span className="t-11">{f.sizeBytes > 1_000_000 ? `${(f.sizeBytes / 1_000_000).toFixed(1)} MB` : `${Math.round(f.sizeBytes / 1000)} KB`}</span>
+                </div>
+              ))}
+              {(pkg.files?.length ?? 0) > 12 ? (
+                <div className="t-11" style={{ color: 'var(--text-3)' }}>
+                  其余 {pkg.files!.length - 12} 个文件见 .artifacts/{'{'}runNo{'}'}/ 目录。
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
 
         <div className="card">
           <div className="t-16" style={{ marginBottom: 'var(--s-2)' }}>场景与道具</div>

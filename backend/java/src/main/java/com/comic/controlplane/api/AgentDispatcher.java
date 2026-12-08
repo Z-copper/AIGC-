@@ -6,11 +6,22 @@ import com.comic.controlplane.envelope.ResultEnvelope;
 import com.comic.controlplane.envelope.TaskEnvelope;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.io.OutputStream;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.MessageDigest;
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
@@ -21,6 +32,13 @@ import java.util.concurrent.TimeUnit;
  */
 @Component
 public class AgentDispatcher {
+
+    private static final Logger log = LoggerFactory.getLogger(AgentDispatcher.class);
+
+    private static final HttpClient HTTP = HttpClient.newBuilder()
+            .version(HttpClient.Version.HTTP_1_1)
+            .connectTimeout(Duration.ofSeconds(5))
+            .build();
 
     private final ControlPlaneProperties props;
     private final ObjectMapper mapper = new ObjectMapper().configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true);
@@ -33,7 +51,40 @@ public class AgentDispatcher {
         if (props.agentRuntime().mockMode()) {
             return mock(task);
         }
+        if (props.agentRuntime().httpMode()) {
+            return httpCall(task);
+        }
         return subprocess(task);
+    }
+
+    /**
+     * 调常驻 agent-runtime 服务。
+     *
+     * 这是正式链路：控制面不再自己拉 Python 进程。Windows 下从调度线程 spawn 子进程
+     * 会被系统直接拒（30 毫秒内退出码 5、零输出），而 HTTP 没这问题，也没有每次
+     * 几十毫秒的解释器启动开销。信封格式与子进程模式完全一致，两边可以互换。
+     */
+    private ResultEnvelope httpCall(TaskEnvelope task) {
+        long timeout = props.agentRuntime().timeoutMs();
+        String base = props.agentRuntime().url();
+        try {
+            String json = mapper.writeValueAsString(task);
+            HttpRequest req = HttpRequest.newBuilder(URI.create(base + "/execute"))
+                    .timeout(Duration.ofMillis(timeout))
+                    .header("Content-Type", "application/json; charset=utf-8")
+                    .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8))
+                    .build();
+            HttpResponse<String> resp = HTTP.send(req,
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (resp.statusCode() != 200) {
+                return failed(task, "Agent 服务返回 " + resp.statusCode() + " " + trim(resp.body()));
+            }
+            return mapper.readValue(resp.body(), ResultEnvelope.class);
+        } catch (HttpTimeoutException e) {
+            return failed(task, "Agent 超时（" + timeout + "ms）");
+        } catch (Exception e) {
+            return failed(task, "派发失败: " + e.getClass().getSimpleName() + " " + e.getMessage());
+        }
     }
 
     /** 规范 JSON 指纹：键排序、无空白，sha256。 */
@@ -79,10 +130,69 @@ public class AgentDispatcher {
                 null);
     }
 
+    /**
+     * 拉起子进程跑一个环节，对「进程根本没启动」做有限重试。
+     *
+     * 实测在 Windows 上连续快速 spawn python.exe 时，会偶发 CreateProcess 成功后进程立刻以
+     * 5（ERROR_ACCESS_DENIED）退出，耗时只有十几毫秒、stdout 与 stderr 全空——安全软件对
+     * 频繁起进程做了节流。这种情况进程没干任何正事、没花一分钱，重试是安全的。
+     * 真跑起来之后的失败（超时、模型报错）不重试，否则等于重复付费。
+     */
     private ResultEnvelope subprocess(TaskEnvelope task) {
+        ResultEnvelope last = null;
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            long t0 = System.currentTimeMillis();
+            last = spawnOnce(task);
+            long cost = System.currentTimeMillis() - t0;
+            if (!startupFailure(last, cost)) {
+                return last;
+            }
+            long backoff = 500L * attempt;
+            log.warn("[dispatch] {} 第 {} 次拉起子进程{}ms 即退出（启动失败），{}ms 后重试",
+                    task.taskType(), attempt, cost, backoff);
+            try {
+                Thread.sleep(backoff);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return last;
+            }
+        }
+        return last;
+    }
+
+    /** 只有「还没干正事就死了」才算启动失败：耗时刻度 + 无任何输出。 */
+    private boolean startupFailure(ResultEnvelope r, long costMs) {
+        if (r == null || !ResultEnvelope.STATUS_FAILED.equals(r.status())) {
+            return false;
+        }
+        return costMs < 1500;
+    }
+
+    private ResultEnvelope spawnOnce(TaskEnvelope task) {
+        Path outFile = null;
+        Path errFile = null;
+        String cmd = props.agentRuntime().cmd();
+        String script = props.agentRuntime().script();
         try {
-            ProcessBuilder pb = new ProcessBuilder(props.agentRuntime().cmd(), props.agentRuntime().script());
-            pb.redirectErrorStream(false);
+            // 输出重定向到临时文件，而不是先 readAllBytes 再 waitFor：
+            // readAllBytes 会一直阻塞到子进程关闭 stdout，等它返回时进程早就结束了，
+            // waitFor 上的超时形同虚设（子进程卡死会拖死调度线程）。
+            // 走文件既让超时真正生效，也不会因为管道缓冲写满而死锁。
+            outFile = Files.createTempFile("agent-out-", ".json");
+            errFile = Files.createTempFile("agent-err-", ".txt");
+            // Windows 上直接从服务进程 spawn 控制台程序会偶发「成功创建但 30ms 内以 5 退出、
+            // 无任何输出」——进程在启动阶段就被拒。套一层 cmd /c 后稳定（诊断实测四种方式里，
+            // 只有套壳与短命进程能成功，真派发这种长命进程必须套壳）。
+            List<String> command = new ArrayList<>();
+            if (System.getProperty("os.name", "").toLowerCase().contains("win")) {
+                command.add("cmd.exe");
+                command.add("/c");
+            }
+            command.add(cmd);
+            command.add(script);
+            ProcessBuilder pb = new ProcessBuilder(command)
+                    .redirectOutput(outFile.toFile())
+                    .redirectError(errFile.toFile());
             Process process = pb.start();
 
             String json = mapper.writeValueAsString(task);
@@ -90,14 +200,20 @@ public class AgentDispatcher {
                 in.write(json.getBytes(StandardCharsets.UTF_8));
             }
 
-            String stdout = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-            String stderr = new String(process.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
-            boolean finished = process.waitFor(props.agentRuntime().timeoutMs(), TimeUnit.MILLISECONDS);
+            long timeout = props.agentRuntime().timeoutMs();
+            boolean finished = process.waitFor(timeout, TimeUnit.MILLISECONDS);
             if (!finished) {
                 process.destroyForcibly();
-                return failed(task, "Agent 超时");
+                process.waitFor(5, TimeUnit.SECONDS);
+                return failed(task, "Agent 超时（" + timeout + "ms）");
             }
+
+            String stdout = Files.readString(outFile, StandardCharsets.UTF_8);
             if (process.exitValue() != 0) {
+                String stderr = Files.readString(errFile, StandardCharsets.UTF_8);
+                // 全量打进日志：子进程失败的线索只在 stderr/stdout 里，截断就查不下去了
+                log.warn("[dispatch] {} 退出码 {} | stderr={} | stdout={}",
+                        task.taskType(), process.exitValue(), cut(stderr), cut(stdout));
                 return failed(task, "Agent 退出码 " + process.exitValue() + " " + trim(stderr));
             }
             String last = lastJsonLine(stdout);
@@ -107,10 +223,25 @@ public class AgentDispatcher {
             return mapper.readValue(last, ResultEnvelope.class);
         } catch (Exception e) {
             return failed(task, "派发失败: " + e.getMessage());
+        } finally {
+            deleteQuietly(outFile);
+            deleteQuietly(errFile);
+        }
+    }
+
+    private static void deleteQuietly(Path p) {
+        if (p == null) {
+            return;
+        }
+        try {
+            Files.deleteIfExists(p);
+        } catch (Exception ignored) {
+            // 临时文件删不掉不影响结果，别让清理失败盖住真正的错误
         }
     }
 
     private ResultEnvelope failed(TaskEnvelope task, String why) {
+        log.warn("[dispatch] {} 失败: {}", task.taskType(), why);
         return new ResultEnvelope(task.taskId(), ResultEnvelope.STATUS_FAILED, null,
                 fingerprint("{\"failed\":\"" + why + "\"}"), why, false, null);
     }
@@ -124,6 +255,14 @@ public class AgentDispatcher {
             }
         }
         return null;
+    }
+
+    private static String cut(String s) {
+        if (s == null) {
+            return "";
+        }
+        String t = s.replace("\r", "");
+        return t.length() > 2000 ? t.substring(0, 2000) + "…" : t;
     }
 
     private String trim(String s) {
