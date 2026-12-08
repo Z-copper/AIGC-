@@ -1,0 +1,46 @@
+# 工作流定义（第一期）
+# 格式：步骤键 | 中文名 | 前置依赖（逗号分隔，无依赖写 -） | 可选标记 GATE
+# 说明：GATE 表示这个环节跑完要停下来等人工确认；人工门是挂在环节上的标记，不是独立环节。
+# 这份清单是我按原资料业务流程图起草的（原文只写「30 多个环节、9 个人工门」，未列清单）。
+
+[MARKET]
+market.topic | 选题拆解 | -
+market.trend | 题材趋势分析 | market.topic
+market.competitor | 对标作品拆解 | market.topic
+market.audience | 受众与卖点 | market.topic
+market.positioning | 定位建议 | market.trend,market.competitor,market.audience
+market.report | 市场分析报告 | market.positioning | GATE
+
+[STORY]
+story.premise | 故事前提 | -
+story.outline | 故事大纲 | story.premise | GATE
+story.episodes | 分集拆分 | story.outline | GATE
+story.world | 世界观与场景 | story.episodes
+story.characters | 角色设定 | story.episodes
+story.props | 道具清单 | story.characters
+story.script | 剧本 | story.world,story.characters,story.props | GATE
+story.review | 剧本语义评审 | story.script
+
+[BOARD]
+board.assets | 登记角色场景道具 | -
+board.anchor-check | 锚点引用校验 | board.assets
+board.refimage | 角色三视图 | board.anchor-check | GATE
+board.storyboard | 分镜稿 | board.assets | GATE
+board.timing | 时长排布 | board.storyboard
+board.judge | 分镜判据检查 | board.timing
+board.revise | 只重写被打回镜头 | board.judge
+board.props | 道具三态账本 | board.revise
+board.firstframe | 镜头首帧图 | board.refimage,board.props
+
+[MEDIA]
+media.estimate | 费用预估 | - | GATE
+media.reserve | 预算预占 | media.estimate
+media.sample | 样片 | media.reserve | GATE
+media.sample-check | 样片身份比对 | media.sample
+media.render | 全量出片 | media.sample-check
+media.identity | 逐镜身份比对 | media.render
+media.redo | 漂移镜头重出 | media.identity
+media.audio | 配音与字幕 | media.redo
+media.edit | 剪辑合成 | media.audio
+media.final | 成片预览 | media.edit | GATE
+media.reconcile | 实扣与预估对账 | media.final

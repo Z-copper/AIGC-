@@ -1,0 +1,168 @@
+package com.comic.controlplane.repo;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.stereotype.Repository;
+
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * 状态库读写。所有写操作由 Service 在同一事务里调用。
+ * 约定：wf_step 的状态只能由 Service 依据事件推进，这里只提供最朴素的读写。
+ */
+@Repository
+public class RunRepository {
+
+    private final JdbcTemplate jdbc;
+
+    public RunRepository(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    public record RunRow(long id, String runNo, long projectId, String stage,
+                         String status, int budgetCredit, int spentCredit) {
+    }
+
+    public record StepRow(long id, long runId, String stepKey, String state,
+                          int revisionNo, boolean gate, String idempotencyKey) {
+    }
+
+    public record EventRow(long seq, String stepKey, String type, String taskId, String fp, String remark) {
+    }
+
+    public record ArtifactRow(String stepKey, String artifactType, String refUri, int version, String contentFp) {
+    }
+
+    private static final RowMapper<RunRow> RUN_MAPPER = (rs, i) -> new RunRow(
+            rs.getLong("id"), rs.getString("run_no"), rs.getLong("project_id"),
+            rs.getString("stage"), rs.getString("status"),
+            rs.getInt("budget_credit"), rs.getInt("spent_credit"));
+
+    private static final RowMapper<StepRow> STEP_MAPPER = (rs, i) -> new StepRow(
+            rs.getLong("id"), rs.getLong("run_id"), rs.getString("step_key"),
+            rs.getString("state"), rs.getInt("revision_no"),
+            rs.getInt("is_gate") == 1, rs.getString("idempotency_key"));
+
+    // ---------- 运行 ----------
+
+    public long insertRun(String runNo, long projectId, String stage, int budgetCredit) {
+        jdbc.update("INSERT INTO wf_run(run_no, project_id, stage, status, budget_credit, spent_credit) "
+                + "VALUES(?,?,?,'READY',?,0)", runNo, projectId, stage, budgetCredit);
+        return jdbc.queryForObject("SELECT id FROM wf_run WHERE run_no=?", Long.class, runNo);
+    }
+
+    public void insertBudgetToken(long runId, int limitCredit) {
+        jdbc.update("INSERT INTO budget_token(run_id, limit_credit, reserved_credit, actual_credit, brake_status, version) "
+                + "VALUES(?,?,0,0,'OPEN',0)", runId, limitCredit);
+    }
+
+    public Optional<RunRow> findRun(String runNo) {
+        return jdbc.query("SELECT * FROM wf_run WHERE run_no=? AND is_deleted=0", RUN_MAPPER, runNo)
+                .stream().findFirst();
+    }
+
+    public List<RunRow> listRuns() {
+        return jdbc.query("SELECT * FROM wf_run WHERE is_deleted=0 ORDER BY id DESC LIMIT 50", RUN_MAPPER);
+    }
+
+    public int countRunsByPrefix(String prefix) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM wf_run WHERE run_no LIKE ?",
+                Integer.class, prefix + "%");
+        return n == null ? 0 : n;
+    }
+
+    public void updateRunStatus(long runId, String status, int spentCredit) {
+        jdbc.update("UPDATE wf_run SET status=?, spent_credit=? WHERE id=?", status, spentCredit, runId);
+    }
+
+    // ---------- 步骤 ----------
+
+    public void insertStep(long runId, String stepKey, String state, boolean gate) {
+        jdbc.update("INSERT INTO wf_step(run_id, step_key, state, revision_no, is_gate) VALUES(?,?,?,0,?)",
+                runId, stepKey, state, gate ? 1 : 0);
+    }
+
+    public List<StepRow> listSteps(long runId) {
+        return jdbc.query("SELECT * FROM wf_step WHERE run_id=? AND is_deleted=0 ORDER BY id", STEP_MAPPER, runId);
+    }
+
+    public Optional<StepRow> findStep(long runId, String stepKey) {
+        return jdbc.query("SELECT * FROM wf_step WHERE run_id=? AND step_key=? AND is_deleted=0",
+                STEP_MAPPER, runId, stepKey).stream().findFirst();
+    }
+
+    public void updateStep(long stepId, String state, int revisionNo, String idempotencyKey) {
+        jdbc.update("UPDATE wf_step SET state=?, revision_no=?, idempotency_key=? WHERE id=?",
+                state, revisionNo, idempotencyKey, stepId);
+    }
+
+    public void markStepReady(long stepId) {
+        jdbc.update("UPDATE wf_step SET state='READY' WHERE id=? AND state='PENDING'", stepId);
+    }
+
+    // ---------- 事件 ----------
+
+    public long nextSeq(long runId) {
+        Long max = jdbc.queryForObject("SELECT COALESCE(MAX(seq_no),0) FROM wf_event WHERE run_id=?",
+                Long.class, runId);
+        return (max == null ? 0L : max) + 1;
+    }
+
+    public boolean eventExists(String taskId, String type, String fp) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM wf_event WHERE task_id=? AND event_type=? AND payload_fp=?",
+                Integer.class, taskId, type, fp);
+        return n != null && n > 0;
+    }
+
+    public long appendEvent(long runId, long stepId, String type, String taskId, String fp, String remark) {
+        long seq = nextSeq(runId);
+        jdbc.update("INSERT INTO wf_event(run_id, step_id, event_type, task_id, payload_fp, seq_no, remark) "
+                + "VALUES(?,?,?,?,?,?,?)", runId, stepId, type, taskId, fp, seq, remark);
+        return seq;
+    }
+
+    public List<EventRow> listEvents(long runId, long fromSeq) {
+        return jdbc.query("SELECT e.seq_no, s.step_key, e.event_type, e.task_id, e.payload_fp, e.remark "
+                        + "FROM wf_event e JOIN wf_step s ON s.id = e.step_id "
+                        + "WHERE e.run_id=? AND e.seq_no>=? ORDER BY e.seq_no",
+                (rs, i) -> new EventRow(rs.getLong("seq_no"), rs.getString("step_key"),
+                        rs.getString("event_type"), rs.getString("task_id"),
+                        rs.getString("payload_fp"), rs.getString("remark")),
+                runId, fromSeq);
+    }
+
+    public Optional<String> lastRemark(long runId, long stepId) {
+        return jdbc.query("SELECT remark FROM wf_event WHERE run_id=? AND step_id=? AND remark IS NOT NULL "
+                        + "ORDER BY seq_no DESC LIMIT 1",
+                (rs, i) -> rs.getString("remark"), runId, stepId).stream().findFirst();
+    }
+
+    // ---------- 产物 ----------
+
+    public void insertArtifact(long runId, long stepId, String artifactType, String refUri, String contentFp) {
+        Integer version = jdbc.queryForObject(
+                "SELECT COALESCE(MAX(version),0) FROM artifact_version WHERE ref_uri=?", Integer.class, refUri);
+        int next = (version == null ? 0 : version) + 1;
+        jdbc.update("INSERT INTO artifact_version(run_id, step_id, artifact_type, ref_uri, version, content_fp) "
+                + "VALUES(?,?,?,?,?,?)", runId, stepId, artifactType, refUri, next, contentFp);
+    }
+
+    public List<ArtifactRow> listArtifacts(long runId) {
+        return jdbc.query("SELECT s.step_key, a.artifact_type, a.ref_uri, a.version, a.content_fp "
+                        + "FROM artifact_version a JOIN wf_step s ON s.id = a.step_id "
+                        + "WHERE a.run_id=? AND a.is_deleted=0 ORDER BY a.id",
+                (rs, i) -> new ArtifactRow(rs.getString("step_key"), rs.getString("artifact_type"),
+                        rs.getString("ref_uri"), rs.getInt("version"), rs.getString("content_fp")),
+                runId);
+    }
+
+    public Optional<ArtifactRow> latestArtifactOf(long stepId) {
+        return jdbc.query("SELECT s.step_key, a.artifact_type, a.ref_uri, a.version, a.content_fp "
+                        + "FROM artifact_version a JOIN wf_step s ON s.id = a.step_id "
+                        + "WHERE a.step_id=? AND a.is_deleted=0 ORDER BY a.version DESC LIMIT 1",
+                (rs, i) -> new ArtifactRow(rs.getString("step_key"), rs.getString("artifact_type"),
+                        rs.getString("ref_uri"), rs.getInt("version"), rs.getString("content_fp")),
+                stepId).stream().findFirst();
+    }
+}

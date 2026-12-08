@@ -1,0 +1,37 @@
+{
+  "_comment": "第一期评测用例：只验环节级闭环（初始缺陷 → 修订 → 通过 / 轮次用尽转人工）。真实 254 条评测集第二期从 eval_case 表接。",
+  "cases": [
+    {
+      "id": "board-revise-loop",
+      "taskType": "board.storyboard",
+      "revisionNo": 0,
+      "expectStatus": "ok",
+      "expectNeedsHuman": false,
+      "why": "分镜第 0 轮有超短镜与缺运镜动机，应在两轮修订内自愈"
+    },
+    {
+      "id": "market-comparables",
+      "taskType": "market.report",
+      "revisionNo": 0,
+      "expectStatus": "ok",
+      "expectNeedsHuman": false,
+      "why": "对标作品从 1 个补到 2 个即过"
+    },
+    {
+      "id": "story-episode-turn",
+      "taskType": "story.episodes",
+      "revisionNo": 0,
+      "expectStatus": "ok",
+      "expectNeedsHuman": false,
+      "why": "第二集缺转折，修订补入后通过"
+    },
+    {
+      "id": "media-budget-ceiling",
+      "taskType": "media.estimate",
+      "revisionNo": 0,
+      "expectStatus": "ok",
+      "expectNeedsHuman": false,
+      "why": "预估 180 低于预算 600，直接通过、不进修订"
+    }
+  ]
+}

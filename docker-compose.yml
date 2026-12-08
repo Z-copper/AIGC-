@@ -1,0 +1,57 @@
+# AI 漫剧自动化生产平台 · Docker Compose（备用）
+# ---------------------------------------------------------------------
+# 第一期本机未装 Docker，实际用「三进程本地直跑」，见 README「本地启动」。
+# 装了 Docker 后：docker compose up --build
+# 注意：agent-runtime 不常驻端口，由控制面按任务信封拉子进程，所以不进 compose。
+
+services:
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "5173:5173"
+    depends_on:
+      - control-plane
+
+  control-plane:
+    build:
+      context: ./backend/java
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      DB_PATH: /data/app.db
+      SCHEMA_PATH: /app/db/schema.sql
+      AGENT_RUNTIME_CMD: python
+      AGENT_RUNTIME_SCRIPT: /app/backend/python/agent_runtime/runtime.py
+      AGENT_RUNTIME_MODE: subprocess
+      MEDIA_GATEWAY_URL: http://media-gateway:8001
+      LLM_MODE: ${LLM_MODE:-mock}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+    volumes:
+      - app-data:/data
+      - artifacts:/artifacts
+      - ./db:/app/db:ro
+      - ./backend/python:/app/backend/python:ro
+      - ./skills:/app/skills:ro
+
+  media-gateway:
+    build:
+      context: ./backend/python
+      dockerfile: Dockerfile
+    command: ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8001"]
+    working_dir: /app/media_gateway
+    ports:
+      - "8001:8001"
+    environment:
+      LLM_MODE: ${LLM_MODE:-mock}
+      SEEDANCE_API_KEY: ${SEEDANCE_API_KEY:-}
+      ARK_API_KEY: ${ARK_API_KEY:-}
+    volumes:
+      - artifacts:/artifacts
+
+volumes:
+  app-data:
+  artifacts:

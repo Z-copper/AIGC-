@@ -1,0 +1,12 @@
+# 统一行尾：源码文本走 LF，Windows 批处理保留 CRLF
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.sh  text eol=lf
+
+# 二进制
+*.png binary
+*.webp binary
+*.jpg binary
+*.jar binary
+*.db binary

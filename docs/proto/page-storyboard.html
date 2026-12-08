@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>分镜页 · AI Story 为主 + BigBanana 融合</title>
+<style id="theme">/* =====================================================================
+   AI 漫剧平台 · 主题唯一来源
+   所有页面只用这里定义的 token，不准在页面里写死颜色/字号。
+   ===================================================================== */
+
+:root {
+  /* 表面 */
+  --bg: #f7f8fa;
+  --surface: #ffffff;
+  --surface-2: #f1f3f6;
+  --surface-3: #e9ecf1;
+
+  /* 文字 */
+  --text: #16181d;
+  --text-2: #5b6472;
+  --text-3: #8b93a1;
+  --text-invert: #ffffff;
+
+  /* 描边 */
+  --line: #e6e8ec;
+  --line-strong: #d3d7de;
+
+  /* 主色与状态 */
+  --accent: #3b5bdb;
+  --accent-weak: #edf1fd;
+  --success: #2f9e44;
+  --success-weak: #ebf7ed;
+  --warning: #d97706;
+  --warning-weak: #fdf4e6;
+  --danger: #e03131;
+  --danger-weak: #fdecec;
+  --info: #1c7ed6;
+  --info-weak: #eaf4fd;
+
+  /* 数据色（图表与进度条） */
+  --series-1: #3b5bdb;
+  --series-2: #12b886;
+  --series-3: #f76707;
+  --series-4: #7048e8;
+  --series-5: #d6336c;
+  --series-6: #f59f00;
+  --series-7: #2f9e44;
+  --series-8: #e03131;
+  --series-9: #868e96;
+
+  /* 圆角 */
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 12px;
+  --r-pill: 999px;
+
+  /* 间距 */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 24px;
+  --s-6: 32px;
+  --s-7: 48px;
+
+  /* 字号（只有这几档） */
+  --fs-11: 11px;
+  --fs-12: 12px;
+  --fs-13: 13px;
+  --fs-14: 14px;
+  --fs-16: 16px;
+  --fs-20: 20px;
+  --fs-26: 26px;
+
+  /* 字重：只有两档 */
+  --fw-regular: 400;
+  --fw-medium: 500;
+
+  --font: "Inter", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  --mono: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1115;
+    --surface: #161a20;
+    --surface-2: #1c2128;
+    --surface-3: #242a33;
+
+    --text: #e6e8ec;
+    --text-2: #9aa1ac;
+    --text-3: #6f7783;
+    --text-invert: #0f1115;
+
+    --line: #262b33;
+    --line-strong: #343b45;
+
+    --accent: #6b8afd;
+    --accent-weak: #1a2340;
+    --success: #51cf66;
+    --success-weak: #16281a;
+    --warning: #f0a83a;
+    --warning-weak: #2a2113;
+    --danger: #ff6b6b;
+    --danger-weak: #2a1717;
+    --info: #4dabf7;
+    --info-weak: #142232;
+
+    --series-1: #6b8afd;
+    --series-2: #38d9a9;
+    --series-3: #ff922b;
+    --series-4: #9775fa;
+    --series-5: #f06595;
+    --series-6: #fcc419;
+    --series-7: #51cf66;
+    --series-8: #ff6b6b;
+    --series-9: #adb5bd;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: var(--fs-13);
+  line-height: 1.7;
+  font-weight: var(--fw-regular);
+}
+
+/* ---------- 版式 ---------- */
+.t-20 { font-size: var(--fs-20); font-weight: var(--fw-medium); }
+.t-16 { font-size: var(--fs-16); font-weight: var(--fw-medium); }
+.t-14 { font-size: var(--fs-14); }
+.t-13 { font-size: var(--fs-13); }
+.t-12 { font-size: var(--fs-12); color: var(--text-2); }
+.t-11 { font-size: var(--fs-11); color: var(--text-3); }
+.num { font-size: var(--fs-26); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
+
+/* ---------- 页面骨架：所有页面同一套 ---------- */
+.shell { display: grid; grid-template-rows: auto 1fr; height: 100%; }
+.topbar {
+  display: flex; justify-content: space-between; align-items: center;
+  gap: var(--s-4);
+  padding: var(--s-4) var(--s-6);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.body { display: grid; grid-template-columns: 168px minmax(0, 1fr) 264px; gap: var(--s-5); padding: var(--s-5) var(--s-6); align-items: start; }
+.body.no-side { grid-template-columns: 168px minmax(0, 1fr); }
+.body.no-inspect { grid-template-columns: 168px minmax(0, 1fr); }
+
+/* 左侧阶段栏 */
+.rail { position: sticky; top: var(--s-5); }
+.rail .stage { display: flex; gap: var(--s-2); align-items: flex-start; padding: var(--s-2) 0; }
+.rail .dot { width: 7px; height: 7px; border-radius: 50%; border: 1px solid var(--line-strong); margin-top: 7px; flex: 0 0 7px; }
+.rail .dot.on { background: var(--warning); border-color: var(--warning); }
+.rail .dot.done { background: var(--success); border-color: var(--success); }
+.rail .meta { border-top: 1px solid var(--line); margin-top: var(--s-4); padding-top: var(--s-3); font-size: var(--fs-11); color: var(--text-3); line-height: 2; }
+
+/* 卡片与面板 */
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--s-4) var(--s-5); }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--s-4); }
+.inset { background: var(--surface-2); border-radius: var(--r-md); padding: var(--s-3) var(--s-4); }
+
+/* ---------- 控件 ---------- */
+.btn {
+  font: inherit; font-size: var(--fs-13);
+  padding: 7px 14px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  cursor: pointer;
+}
+.btn:hover { background: var(--surface-2); }
+.btn.primary { color: var(--accent); border-color: var(--accent); background: var(--accent-weak); }
+.btn.ok { color: var(--success); border-color: var(--success); background: var(--success-weak); }
+.btn.bad { color: var(--danger); border-color: var(--danger); background: var(--danger-weak); }
+.btn.wide { width: 100%; }
+.btn.sm { font-size: var(--fs-12); padding: 4px 10px; }
+
+.chip { display: inline-flex; align-items: center; font-size: var(--fs-12); padding: 2px 9px; border-radius: var(--r-pill); }
+.chip.ok { color: var(--success); background: var(--success-weak); }
+.chip.warn { color: var(--warning); background: var(--warning-weak); }
+.chip.bad { color: var(--danger); background: var(--danger-weak); }
+.chip.info { color: var(--info); background: var(--info-weak); }
+.chip.mute { color: var(--text-3); background: var(--surface-2); }
+
+.field { display: flex; flex-direction: column; gap: var(--s-2); }
+.field label { font-size: var(--fs-13); }
+input, textarea, select {
+  font: inherit; font-size: var(--fs-14); color: var(--text);
+  background: var(--surface); border: 1px solid var(--line-strong);
+  border-radius: var(--r-md); padding: 8px 10px; width: 100%;
+}
+textarea { resize: vertical; line-height: 1.7; }
+
+/* ---------- 镜头表 ---------- */
+.shots { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
+.shots .row {
+  display: grid;
+  grid-template-columns: 44px 56px 52px minmax(0, 1fr) 64px 64px 76px;
+  gap: var(--s-2);
+  padding: 9px var(--s-3);
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-13);
+}
+.shots .row:last-child { border-bottom: 0; }
+.shots .head { font-size: var(--fs-11); color: var(--text-3); background: var(--surface-2); }
+.shots .row.bad { background: var(--danger-weak); }
+.shots .row.active { background: var(--info-weak); }
+.shots .why { display: block; font-size: var(--fs-11); color: var(--danger); margin-top: 2px; }
+.thumb { height: 34px; background: var(--surface-3); border-radius: var(--r-sm); }
+.thumb.empty { background: transparent; border: 1px dashed var(--line-strong); }
+
+/* ---------- 进度条 ---------- */
+.bar { height: 5px; background: var(--surface-3); border-radius: var(--r-pill); overflow: hidden; }
+.bar > i { display: block; height: 5px; background: var(--series-1); border-radius: var(--r-pill); }
+</style>
+<style>
+  .topbar .left { display:flex; align-items:baseline; gap:10px; }
+  .stats { display:flex; gap:14px; align-items:center; font-size:var(--fs-12); color:var(--text-2); }
+  .viewsw { display:flex; gap:6px; }
+  .work { display:grid; grid-template-columns:220px minmax(0,1fr); gap:0; border:1px solid var(--line); border-radius:var(--r-lg); overflow:hidden; background:var(--surface); }
+  .script { border-right:1px solid var(--line); padding:var(--s-4); background:var(--surface-2); }
+  .script .orig { font-size:var(--fs-12); color:var(--text-2); line-height:1.9; }
+  .script .rew { margin-top:var(--s-4); font-size:var(--fs-13); line-height:1.9; }
+  .scroller { overflow-x:auto; }
+  .cols { min-width:900px; }
+  .srow { display:grid; grid-template-columns:74px minmax(220px,1fr) 120px 120px 120px 74px; gap:var(--s-2); padding:10px var(--s-3); border-bottom:1px solid var(--line); align-items:stretch; font-size:var(--fs-13); }
+  .srow:last-child { border-bottom:0; }
+  .srow.head { background:var(--surface-2); font-size:var(--fs-11); color:var(--text-3); align-items:center; }
+  .srow.bad { background:var(--danger-weak); }
+  .shotno { font-weight:var(--fw-medium); }
+  .shotno small { display:block; font-weight:var(--fw-regular); font-size:var(--fs-11); color:var(--text-3); letter-spacing:.02em; }
+  .cell { font-size:var(--fs-12); color:var(--text-2); line-height:1.8; }
+  .cell b { font-weight:var(--fw-regular); color:var(--text); }
+  .box { border:1px dashed var(--line-strong); border-radius:var(--r-sm); min-height:56px; display:flex; align-items:center; justify-content:center; font-size:var(--fs-11); color:var(--text-3); }
+  .box.filled { border-style:solid; border-color:var(--line); background:var(--surface-3); }
+  .why { display:block; margin-top:3px; font-size:var(--fs-11); color:var(--danger); }
+  .gridview { display:none; }
+  .cards { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--s-3); }
+  .cardx { border:1px solid var(--line); border-radius:var(--r-md); overflow:hidden; background:var(--surface); position:relative; }
+  .cardx .hd { display:flex; justify-content:space-between; align-items:center; padding:6px 9px; font-size:var(--fs-11); color:var(--text-3); border-bottom:1px solid var(--line); }
+  .cardx .hd b { font-size:var(--fs-12); color:var(--text); font-weight:var(--fw-medium); }
+  .cardx .img { aspect-ratio:16/10; background:var(--surface-3); }
+  .cardx .img.empty { background:transparent; display:flex; align-items:center; justify-content:center; color:var(--text-3); font-size:var(--fs-11); }
+  .cardx .bd { padding:8px 9px; font-size:var(--fs-12); color:var(--text-2); line-height:1.7; }
+  .cardx.bad { background:var(--danger-weak); }
+  .flag { position:absolute; top:26px; right:8px; }
+  .insp .thumb2 { aspect-ratio:16/10; border-radius:var(--r-md); background:var(--surface-3); }
+  .kv { display:flex; justify-content:space-between; font-size:var(--fs-12); padding:3px 0; }
+  .sect { border-top:1px solid var(--line); margin-top:var(--s-3); padding-top:var(--s-3); }
+  .sect .t-11 { margin-bottom:6px; }
+  .legend { font-size:var(--fs-11); color:var(--text-3); margin-top:10px; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="topbar">
+    <div class="left">
+      <span class="t-16">分镜与资产</span>
+      <span class="t-12">都市悬疑短剧 · 第 1 集 · 15 镜 · 60 秒</span>
+    </div>
+    <div class="stats">
+      <span>已生成 <b style="color:var(--text)">12 / 15</b></span>
+      <span>资产 <b style="color:var(--text)">3 / 12</b></span>
+      <span class="chip warn">2 镜待改</span>
+      <div class="viewsw">
+        <button class="btn sm primary" data-view="table">表格</button>
+        <button class="btn sm" data-view="grid">网格</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="body">
+    <div class="rail">
+      <div class="stage"><div class="dot done"></div><div><div class="t-13">市场分析</div><div class="t-11">已完成</div></div></div>
+      <div class="stage"><div class="dot done"></div><div><div class="t-13">故事开发</div><div class="t-11">已完成</div></div></div>
+      <div class="stage"><div class="dot on"></div><div><div class="t-13">分镜与资产</div><div class="t-11" style="color:var(--warning)">进行中</div></div></div>
+      <div class="stage"><div class="dot"></div><div><div class="t-13" style="color:var(--text-3)">媒体生成</div><div class="t-11">未开始</div></div></div>
+      <div class="meta">已出图 15 / 15<br>已出片 12 / 15<br>判据 68 / 70 通过<br>已花 413 积分</div>
+    </div>
+
+    <div>
+      <div class="tableview">
+        <div class="work">
+          <div class="script">
+            <div class="t-11" style="margin-bottom:6px;">文案</div>
+            <div class="orig">暴雨夜，实习记者林夏在报社加班，收到一封匿名信。她按信里的地址找到旧公寓，撞见前同事坠楼。</div>
+            <div class="t-11" style="margin-top:16px;margin-bottom:6px;">改写成可拍动作</div>
+            <div class="rew">她抬头，风扇把信纸吹到桌沿。她伸手按住信纸，指尖停在落款处。门缝外的影子退开半步。</div>
+            <div class="sect">
+              <div class="t-11">本次改写</div>
+              <div class="t-12">删掉 3 处心理描写，补 2 个可拍动作，未改剧情。</div>
+            </div>
+          </div>
+
+          <div class="scroller">
+            <div class="cols">
+              <div class="srow head">
+                <span>镜号 / 景别</span><span>分镜描述</span><span>文生图</span><span>动作</span><span>图生视频</span><span>状态</span>
+              </div>
+
+              <div class="srow">
+                <span class="shotno">SHOT 001<small>MEDIUM</small></span>
+                <span><span class="cell"><b>报社工位，夜。</b>林夏抬头，风扇把信纸吹到桌沿。灯是唯一光源，桌面偏冷。</span></span>
+                <div class="box filled">已出</div>
+                <div class="cell">抬头 + 按住信纸</div>
+                <div class="box filled">4.5s 已出</div>
+                <span class="chip ok">已完成</span>
+              </div>
+
+              <div class="srow">
+                <span class="shotno">SHOT 002<small>CLOSE UP</small></span>
+                <span><span class="cell"><b>手与信纸特写。</b>指尖停在落款处，纸边被风扇吹得抖动。</span></span>
+                <div class="box filled">已出</div>
+                <div class="cell">指尖下压</div>
+                <div class="box filled">3.5s 已出</div>
+                <span class="chip ok">已完成</span>
+              </div>
+
+              <div class="srow bad">
+                <span class="shotno" style="color:var(--danger)">SHOT 003<small>EXTREME CU</small></span>
+                <span><span class="cell"><b>楼道口，雨。</b>她推门进入旧公寓，撞见前同事坠楼，同时攥紧工牌。
+                  <span class="why">被打回：一镜三动作、两主体，不可生成。拆成 003 推门 + 004 坠楼。</span></span></span>
+                <div class="box filled">已出</div>
+                <div class="cell">推门 + 坠楼 + 攥牌</div>
+                <div class="box">待出</div>
+                <span class="chip bad">待重写</span>
+              </div>
+
+              <div class="srow">
+                <span class="shotno">SHOT 004<small>WIDE</small></span>
+                <span><span class="cell"><b>旧公寓楼道，夜。</b>灯管闪，人影倒在楼梯转角，雨水打湿台阶。</span></span>
+                <div class="box filled">已出</div>
+                <div class="cell">人影倒地</div>
+                <div class="box filled">4s 已出</div>
+                <span class="chip ok">已完成</span>
+              </div>
+
+              <div class="srow bad">
+                <span class="shotno" style="color:var(--danger)">SHOT 005<small>CLOSE UP</small></span>
+                <span><span class="cell"><b>地面特写。</b>工牌落在台阶上，名字被雨水打湿。
+                  <span class="why">被打回：道具三态断裂。003 镜工牌在手里，本镜却在台阶上。</span></span></span>
+                <div class="box filled">已出</div>
+                <div class="cell">工牌滑落</div>
+                <div class="box">待出</div>
+                <span class="chip bad">待重写</span>
+              </div>
+
+              <div class="srow">
+                <span class="shotno">SHOT 006<small>OVER SHOULDER</small></span>
+                <span><span class="cell"><b>肩后视角。</b>她蹲下看工牌，走廊尽头有人影转身。</span></span>
+                <div class="box">待出</div>
+                <div class="cell">蹲下 + 回头</div>
+                <div class="box">待出</div>
+                <span class="chip mute">未开始</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="legend">横向滚动看完整列；被打回的行标红，原因直接写在描述下方，不用悬停。</div>
+      </div>
+
+      <div class="gridview">
+        <div class="cards">
+          <div class="cardx"><div class="hd"><b>SHOT 001</b><span>MEDIUM</span></div><div class="img"></div><div class="bd">林夏抬头，风扇把信纸吹到桌沿</div></div>
+          <div class="cardx"><div class="hd"><b>SHOT 002</b><span>CLOSE UP</span></div><div class="img"></div><div class="bd">指尖停在落款处</div></div>
+          <div class="cardx bad"><div class="hd"><b>SHOT 003</b><span>EXTREME CU</span></div><div class="img empty">待重写</div><div class="bd">推门 + 坠楼 + 攥牌<span class="why">一镜三动作，拆成两镜</span></div></div>
+          <div class="cardx"><div class="hd"><b>SHOT 004</b><span>WIDE</span></div><div class="img"></div><div class="bd">人影倒在楼梯转角</div></div>
+          <div class="cardx bad"><div class="hd"><b>SHOT 005</b><span>CLOSE UP</span></div><div class="img empty">待重写</div><div class="bd">工牌落在台阶上<span class="why">道具三态断裂</span></div></div>
+          <div class="cardx"><div class="hd"><b>SHOT 006</b><span>OVER SHOULDER</span></div><div class="img empty">未开始</div><div class="bd">蹲下看工牌</div></div>
+        </div>
+        <div class="legend">网格视图：一屏看整集节奏，已出片的右上角挂 VIDEO 角标，被打回的整卡标红。</div>
+      </div>
+    </div>
+
+    <div class="panel insp">
+      <div class="t-11" style="margin-bottom:6px;">选中 SHOT 003</div>
+      <div class="thumb2"></div>
+      <div class="kv" style="margin-top:8px;"><span class="t-12">时长</span><span class="t-12">5s（可 4–15）</span></div>
+      <div class="row-demo" style="display:flex;gap:6px;margin-top:8px;">
+        <button class="btn sm" style="flex:1">重出首帧</button>
+        <button class="btn sm" style="flex:1">重新抽帧</button>
+      </div>
+      <div class="sect">
+        <div class="t-11">参考素材</div>
+        <div class="kv"><span class="t-12">@CHR_林夏</span><span class="chip ok">已绑定</span></div>
+        <div class="kv"><span class="t-12">@SCN_旧公寓楼道</span><span class="chip ok">已绑定</span></div>
+        <div class="kv"><span class="t-12">@PRP_工牌</span><span class="chip warn">状态冲突</span></div>
+      </div>
+      <div class="sect">
+        <div class="t-11">判据</div>
+        <div class="kv"><span class="t-12">可生成性</span><span class="t-12">12 / 14</span></div>
+        <div class="kv"><span class="t-12">动作单线</span><span class="t-12">1 / 2</span></div>
+        <div class="kv"><span class="t-12">道具三态</span><span class="t-12">0 / 1</span></div>
+      </div>
+      <button class="btn bad wide" style="margin-top:12px;">按意见重写本镜</button>
+    </div>
+  </div>
+</div>
+<script>
+  document.querySelectorAll('.viewsw .btn').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var v = b.getAttribute('data-view');
+      document.querySelectorAll('.viewsw .btn').forEach(function (x) { x.classList.remove('primary'); });
+      b.classList.add('primary');
+      document.querySelector('.tableview').style.display = v === 'table' ? 'block' : 'none';
+      document.querySelector('.gridview').style.display = v === 'grid' ? 'block' : 'none';
+    });
+  });
+</script>
+</body>
+</html>

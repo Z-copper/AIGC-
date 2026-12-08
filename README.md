@@ -1,0 +1,109 @@
+# AI 漫剧自动化生产平台
+
+把「一个选题 → 一集成片」做成可校验、可回滚、可计价的流水线。
+Java 管状态与预算，Python 管内容生产，两边只靠三个信封通信。
+
+**第一期状态：框架 + 全 Mock 跑通**（不接真模型、不出真片、不花积分）。
+
+---
+
+## 目录结构
+
+```
+AIGC漫剧自动化/
+├── frontend/                  前端（React 18 + Vite 5 + TS 5）
+│   ├── src/pages/             13 条路由对应页面
+│   ├── src/components/        顶栏 / 阶段栏 / 检查栏骨架
+│   ├── src/api/               控制面 API 封装
+│   ├── src/styles/theme.css   视觉唯一来源（所有页面只准用这里的类和变量）
+│   └── Dockerfile, nginx.conf
+├── backend/
+│   ├── java/                  Java 后端：工作流控制面（Spring Boot 3.3 / Java 17）
+│   │   ├── src/main/java/com/comic/controlplane/
+│   │   │   ├── api/           5 个对外接口 + 派发器 + 业务编排
+│   │   │   ├── state/         7 态状态机 + 事件类型
+│   │   │   ├── dag/           DAG 节点与注册表
+│   │   │   ├── envelope/      任务信封 / 结果信封 / 产物引用
+│   │   │   ├── repo/          运行与步骤读写
+│   │   │   └── config/        SQLite 自动建表、CORS、配置
+│   │   ├── src/main/resources/workflow.dag   34 环节 / 9 道人工门
+│   │   └── pom.xml, mvnw, Dockerfile
+│   └── python/                Python 后端
+│       ├── agent_runtime/     内容生产运行时（Pydantic v2 + LangGraph）
+│       │   ├── runtime.py     子进程入口：stdin 收任务信封 / stdout 回结果信封
+│       │   ├── envelope/      三个信封的 Python 模型（字段与 Java 逐一对应）
+│       │   ├── graph/         通用子图：路由 → 写作 → 机判 → 复核 → 修订 → 打包
+│       │   ├── judges/        可机判的判据
+│       │   ├── agents/        Writer / Reviser（第一期 Mock 结构真实、内容占位）
+│       │   └── assembler/     规则块装配与预算裁剪
+│       ├── media_gateway/     出片侧网关（FastAPI:8001）
+│       │   ├── app.py         计价 / 提交生成 / 对账
+│       │   └── providers/     IMAGE/VIDEO/AUDIO/EDIT 四通道抽象 + Mock 实现
+│       ├── eval_runner/       评测套件与回归门（cases.json）
+│       ├── mcp_server/        把平台能力暴露成 MCP 工具（stdio JSON-RPC）
+│       └── requirements.txt
+├── db/schema.sql              25 张表（24 张原设计 + projects）+ 触发器 + 价表种子
+├── skills/L1/                 规则块（带 YAML front-matter）
+├── docs/PLAN.md               分期规划、口径、与原资料的差异清单
+├── docs/proto/                原型参考截图与主题实物页
+├── scripts/                   一键启动脚本
+└── docker-compose.yml         装了 Docker 才用；本地默认三进程直跑
+```
+
+## 本地启动
+
+先准备一次环境：
+
+```bash
+python -m venv .venv
+.venv/Scripts/python.exe -m pip install -r backend/python/requirements.txt
+cd frontend && npm install && cd ..
+```
+
+然后一键起三个进程：
+
+```bash
+bash scripts/start.sh        # Git Bash / WSL
+scripts\start.bat            # Windows（每个服务一个窗口）
+```
+
+| 服务 | 地址 | 说明 |
+|---|---|---|
+| 前端 | http://localhost:5173 | 13 条路由 |
+| 控制面 | http://localhost:8080/api/runs | Spring Boot + SQLite WAL |
+| 媒体网关 | http://localhost:8001/health | FastAPI，全 Mock Provider |
+
+日志在 `logs/`，产物文件在 `.artifacts/`，库文件在 `db/app.db`。
+
+## 跑一遍最小链路
+
+```bash
+# 1. 建运行（按 DAG 展开环节）
+curl -X POST localhost:8080/api/runs -H "Content-Type: application/json" \
+  -d '{"stage":"MARKET","projectId":1,"budgetCredit":600}'
+
+# 2. 派发（会一路跑到人工门停下）
+curl -X POST localhost:8080/api/runs/<runNo>/dispatch
+
+# 3. 看时间线
+curl localhost:8080/api/runs/<runNo>/timeline
+
+# 4. 人工门放行
+curl -X POST localhost:8080/api/runs/<runNo>/gates/market.report/decision \
+  -H "Content-Type: application/json" -d '{"decision":"APPROVE","comment":"可以"}'
+```
+
+## 第一期边界（别误解）
+
+- **不接真模型**：Agent 与网关全是 Mock，产物结构真实、正文占位，不花钱。
+  `LLM_MODE=real` + `DEEPSEEK_API_KEY` 是留给第二期的开关，第一期不设也能跑。
+- **判据只有 4 条**：可机判的先行，原资料的 138 条第二期补。
+- **评测用例 4 条**：验证「初审 → 打回 → 修订 → 通过」闭环，254 条第二期补。
+- **只出引用不拉正文**：下游靠 `ref://类型/run/步骤` 拿上游产物，库里不存正文。
+- **单写者**：只有控制面写 SQLite（连接池收敛为 1，WAL + busy_timeout），
+  Python 侧只写产物文件，不抢写锁。
+
+## 与原资料的差异
+
+见 `docs/PLAN.md` 的「与原资料的差异」一节，逐条写明补的 `projects` 表、
+封面来源、派发接口、13 条路由的最终划分，以及为什么这么改。

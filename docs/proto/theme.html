@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>主题规范 · 唯一来源</title>
+<!-- 本文件的样式由 studio-web/src/styles/theme.css 内联生成，改样式请改 theme.css 后重新生成 -->
+<style>
+/* =====================================================================
+   AI 漫剧平台 · 主题唯一来源
+   所有页面只用这里定义的 token，不准在页面里写死颜色/字号。
+   ===================================================================== */
+
+:root {
+  /* 表面 */
+  --bg: #f7f8fa;
+  --surface: #ffffff;
+  --surface-2: #f1f3f6;
+  --surface-3: #e9ecf1;
+
+  /* 文字 */
+  --text: #16181d;
+  --text-2: #5b6472;
+  --text-3: #8b93a1;
+  --text-invert: #ffffff;
+
+  /* 描边 */
+  --line: #e6e8ec;
+  --line-strong: #d3d7de;
+
+  /* 主色与状态 */
+  --accent: #3b5bdb;
+  --accent-weak: #edf1fd;
+  --success: #2f9e44;
+  --success-weak: #ebf7ed;
+  --warning: #d97706;
+  --warning-weak: #fdf4e6;
+  --danger: #e03131;
+  --danger-weak: #fdecec;
+  --info: #1c7ed6;
+  --info-weak: #eaf4fd;
+
+  /* 数据色（图表与进度条） */
+  --series-1: #3b5bdb;
+  --series-2: #12b886;
+  --series-3: #f76707;
+  --series-4: #7048e8;
+  --series-5: #d6336c;
+  --series-6: #f59f00;
+  --series-7: #2f9e44;
+  --series-8: #e03131;
+  --series-9: #868e96;
+
+  /* 圆角 */
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 12px;
+  --r-pill: 999px;
+
+  /* 间距 */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 24px;
+  --s-6: 32px;
+  --s-7: 48px;
+
+  /* 字号（只有这几档） */
+  --fs-11: 11px;
+  --fs-12: 12px;
+  --fs-13: 13px;
+  --fs-14: 14px;
+  --fs-16: 16px;
+  --fs-20: 20px;
+  --fs-26: 26px;
+
+  /* 字重：只有两档 */
+  --fw-regular: 400;
+  --fw-medium: 500;
+
+  --font: "Inter", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  --mono: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1115;
+    --surface: #161a20;
+    --surface-2: #1c2128;
+    --surface-3: #242a33;
+
+    --text: #e6e8ec;
+    --text-2: #9aa1ac;
+    --text-3: #6f7783;
+    --text-invert: #0f1115;
+
+    --line: #262b33;
+    --line-strong: #343b45;
+
+    --accent: #6b8afd;
+    --accent-weak: #1a2340;
+    --success: #51cf66;
+    --success-weak: #16281a;
+    --warning: #f0a83a;
+    --warning-weak: #2a2113;
+    --danger: #ff6b6b;
+    --danger-weak: #2a1717;
+    --info: #4dabf7;
+    --info-weak: #142232;
+
+    --series-1: #6b8afd;
+    --series-2: #38d9a9;
+    --series-3: #ff922b;
+    --series-4: #9775fa;
+    --series-5: #f06595;
+    --series-6: #fcc419;
+    --series-7: #51cf66;
+    --series-8: #ff6b6b;
+    --series-9: #adb5bd;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: var(--fs-13);
+  line-height: 1.7;
+  font-weight: var(--fw-regular);
+}
+
+/* ---------- 版式 ---------- */
+.t-20 { font-size: var(--fs-20); font-weight: var(--fw-medium); }
+.t-16 { font-size: var(--fs-16); font-weight: var(--fw-medium); }
+.t-14 { font-size: var(--fs-14); }
+.t-13 { font-size: var(--fs-13); }
+.t-12 { font-size: var(--fs-12); color: var(--text-2); }
+.t-11 { font-size: var(--fs-11); color: var(--text-3); }
+.num { font-size: var(--fs-26); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
+
+/* ---------- 页面骨架：所有页面同一套 ---------- */
+.shell { display: grid; grid-template-rows: auto 1fr; height: 100%; }
+.topbar {
+  display: flex; justify-content: space-between; align-items: center;
+  gap: var(--s-4);
+  padding: var(--s-4) var(--s-6);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.body { display: grid; grid-template-columns: 168px minmax(0, 1fr) 264px; gap: var(--s-5); padding: var(--s-5) var(--s-6); align-items: start; }
+.body.no-side { grid-template-columns: 168px minmax(0, 1fr); }
+.body.no-inspect { grid-template-columns: 168px minmax(0, 1fr); }
+
+/* 左侧阶段栏 */
+.rail { position: sticky; top: var(--s-5); }
+.rail .stage { display: flex; gap: var(--s-2); align-items: flex-start; padding: var(--s-2) 0; }
+.rail .dot { width: 7px; height: 7px; border-radius: 50%; border: 1px solid var(--line-strong); margin-top: 7px; flex: 0 0 7px; }
+.rail .dot.on { background: var(--warning); border-color: var(--warning); }
+.rail .dot.done { background: var(--success); border-color: var(--success); }
+.rail .meta { border-top: 1px solid var(--line); margin-top: var(--s-4); padding-top: var(--s-3); font-size: var(--fs-11); color: var(--text-3); line-height: 2; }
+
+/* 卡片与面板 */
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--s-4) var(--s-5); }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--s-4); }
+.inset { background: var(--surface-2); border-radius: var(--r-md); padding: var(--s-3) var(--s-4); }
+
+/* ---------- 控件 ---------- */
+.btn {
+  font: inherit; font-size: var(--fs-13);
+  padding: 7px 14px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  cursor: pointer;
+}
+.btn:hover { background: var(--surface-2); }
+.btn.primary { color: var(--accent); border-color: var(--accent); background: var(--accent-weak); }
+.btn.ok { color: var(--success); border-color: var(--success); background: var(--success-weak); }
+.btn.bad { color: var(--danger); border-color: var(--danger); background: var(--danger-weak); }
+.btn.wide { width: 100%; }
+.btn.sm { font-size: var(--fs-12); padding: 4px 10px; }
+
+.chip { display: inline-flex; align-items: center; font-size: var(--fs-12); padding: 2px 9px; border-radius: var(--r-pill); }
+.chip.ok { color: var(--success); background: var(--success-weak); }
+.chip.warn { color: var(--warning); background: var(--warning-weak); }
+.chip.bad { color: var(--danger); background: var(--danger-weak); }
+.chip.info { color: var(--info); background: var(--info-weak); }
+.chip.mute { color: var(--text-3); background: var(--surface-2); }
+
+.field { display: flex; flex-direction: column; gap: var(--s-2); }
+.field label { font-size: var(--fs-13); }
+input, textarea, select {
+  font: inherit; font-size: var(--fs-14); color: var(--text);
+  background: var(--surface); border: 1px solid var(--line-strong);
+  border-radius: var(--r-md); padding: 8px 10px; width: 100%;
+}
+textarea { resize: vertical; line-height: 1.7; }
+
+/* ---------- 镜头表 ---------- */
+.shots { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
+.shots .row {
+  display: grid;
+  grid-template-columns: 44px 56px 52px minmax(0, 1fr) 64px 64px 76px;
+  gap: var(--s-2);
+  padding: 9px var(--s-3);
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-13);
+}
+.shots .row:last-child { border-bottom: 0; }
+.shots .head { font-size: var(--fs-11); color: var(--text-3); background: var(--surface-2); }
+.shots .row.bad { background: var(--danger-weak); }
+.shots .row.active { background: var(--info-weak); }
+.shots .why { display: block; font-size: var(--fs-11); color: var(--danger); margin-top: 2px; }
+.thumb { height: 34px; background: var(--surface-3); border-radius: var(--r-sm); }
+.thumb.empty { background: transparent; border: 1px dashed var(--line-strong); }
+
+/* ---------- 进度条 ---------- */
+.bar { height: 5px; background: var(--surface-3); border-radius: var(--r-pill); overflow: hidden; }
+.bar > i { display: block; height: 5px; background: var(--series-1); border-radius: var(--r-pill); }
+
+</style>
+<style>
+  .wrap { max-width:1080px; margin:0 auto; padding:40px 24px 80px; }
+  h1 { font-size:var(--fs-20); margin:0 0 6px; }
+  .lead { font-size:var(--fs-13); color:var(--text-2); margin-bottom:32px; }
+  h2 { font-size:var(--fs-16); margin:36px 0 4px; }
+  .hint { font-size:var(--fs-12); color:var(--text-3); margin-bottom:14px; }
+  .swatches { display:grid; grid-template-columns:repeat(auto-fill,minmax(120px,1fr)); gap:10px; }
+  .sw { border:1px solid var(--line); border-radius:var(--r-md); overflow:hidden; background:var(--surface); }
+  .sw i { display:block; height:44px; }
+  .sw span { display:block; padding:6px 8px; font-size:var(--fs-11); color:var(--text-2); }
+  .scale { display:flex; flex-direction:column; gap:8px; }
+  .row-demo { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  .demo { border:1px solid var(--line); border-radius:var(--r-lg); overflow:hidden; background:var(--bg); }
+  .demo .topbar { padding:12px 16px; }
+  .demo .body { padding:16px; grid-template-columns:120px minmax(0,1fr) 200px; gap:16px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>主题规范</h1>
+  <div class="lead">唯一来源：<code>studio-web/src/styles/theme.css</code>。13 个页面全部引用它，页面里不准再写颜色和字号。切到暗色由同一个文件接管。</div>
+
+  <h2>颜色</h2>
+  <div class="hint">表面、文字、描边、状态各一套；数据色只在图表和进度条里用。</div>
+  <div class="swatches">
+    <div class="sw"><i style="background:var(--bg)"></i><span>页面底色</span></div>
+    <div class="sw"><i style="background:var(--surface)"></i><span>卡片</span></div>
+    <div class="sw"><i style="background:var(--surface-2)"></i><span>次级面</span></div>
+    <div class="sw"><i style="background:var(--text)"></i><span>正文</span></div>
+    <div class="sw"><i style="background:var(--text-2)"></i><span>次要文字</span></div>
+    <div class="sw"><i style="background:var(--line-strong)"></i><span>描边</span></div>
+    <div class="sw"><i style="background:var(--accent)"></i><span>主色</span></div>
+    <div class="sw"><i style="background:var(--success)"></i><span>成功</span></div>
+    <div class="sw"><i style="background:var(--warning)"></i><span>等待</span></div>
+    <div class="sw"><i style="background:var(--danger)"></i><span>打回</span></div>
+  </div>
+
+  <h2>字号</h2>
+  <div class="hint">只有 6 档，字重只有常规和中等两档。页面之间只换内容，不换这几档。</div>
+  <div class="scale card">
+    <div class="num">26 · 关键数字</div>
+    <div class="t-20">20 · 页面标题</div>
+    <div class="t-16">16 · 区块标题</div>
+    <div class="t-14">14 · 表单与正文</div>
+    <div class="t-13">13 · 表格与说明</div>
+    <div class="t-12">12 · 辅助说明</div>
+    <div class="t-11">11 · 表头与角标</div>
+  </div>
+
+  <h2>控件</h2>
+  <div class="card">
+    <div class="row-demo" style="margin-bottom:14px;">
+      <button class="btn primary">确认，进入下一步</button>
+      <button class="btn">打回并附意见</button>
+      <button class="btn ok">放行</button>
+      <button class="btn bad">按意见重写本镜</button>
+      <button class="btn sm">重出首帧</button>
+    </div>
+    <div class="row-demo">
+      <span class="chip ok">已完成</span>
+      <span class="chip info">出片中</span>
+      <span class="chip warn">等你确认</span>
+      <span class="chip bad">被打回</span>
+      <span class="chip mute">未开始</span>
+    </div>
+  </div>
+
+  <h2>镜头表的行</h2>
+  <div class="hint">三种行态固定：正常、当前选中、被打回。被打回的原因直接写在描述下面。</div>
+  <div class="shots">
+    <div class="row head"><span>镜号</span><span>景别</span><span>时长</span><span>画面描述</span><span>首帧</span><span>视频</span><span>状态</span></div>
+    <div class="row"><span>001</span><span>中景</span><span>4.5s</span><span>林夏在报社工位抬头</span><div class="thumb"></div><div class="thumb"></div><span class="chip ok">已完成</span></div>
+    <div class="row active"><span>002</span><span>近景</span><span>3.5s</span><span>手指捏起信纸</span><div class="thumb"></div><div class="thumb"></div><span class="chip info">出片中</span></div>
+    <div class="row bad"><span>003</span><span>特写</span><span>5s</span><span>推门进屋并同时攥紧工牌<span class="why">被打回：一镜三动作、两主体，不可生成</span></span><div class="thumb"></div><div class="thumb empty"></div><span class="chip bad">待重写</span></div>
+  </div>
+
+  <h2>页面骨架</h2>
+  <div class="hint">13 页共用一个壳：顶栏 + 左阶段栏 + 主区 + 右侧检查栏。项目列表和后台页不用右栏，主区变宽，其余不变。</div>
+  <div class="demo">
+    <div class="topbar">
+      <div><span class="t-16">分镜与资产</span> <span class="t-12" style="margin-left:8px;">第 1 集 · 15 镜</span></div>
+      <div class="row-demo"><span class="t-11">文本</span><select style="width:120px;font-size:12px;padding:4px 6px;"><option>deepseek-v4-pro</option></select><span class="chip warn">2 镜待改</span></div>
+    </div>
+    <div class="body">
+      <div class="rail">
+        <div class="stage"><div class="dot done"></div><div><div class="t-13">市场分析</div><div class="t-11">已完成</div></div></div>
+        <div class="stage"><div class="dot done"></div><div><div class="t-13">故事开发</div><div class="t-11">已完成</div></div></div>
+        <div class="stage"><div class="dot on"></div><div><div class="t-13">分镜与资产</div><div class="t-11" style="color:var(--warning)">进行中</div></div></div>
+        <div class="stage"><div class="dot"></div><div><div class="t-13" style="color:var(--text-3)">媒体生成</div><div class="t-11">未开始</div></div></div>
+        <div class="meta">已出图 15 / 15<br>已出片 12 / 15<br>已花 413 积分</div>
+      </div>
+      <div>
+        <div class="row-demo" style="justify-content:space-between;margin-bottom:8px;">
+          <div class="row-demo"><button class="btn sm primary">表格</button><button class="btn sm">网格</button></div>
+          <span class="t-11">SCORE 78 / 100</span>
+        </div>
+        <div class="shots">
+          <div class="row head"><span>镜号</span><span>景别</span><span>时长</span><span>画面描述</span><span>首帧</span><span>视频</span><span>状态</span></div>
+          <div class="row"><span>001</span><span>中景</span><span>4.5s</span><span>林夏在报社工位抬头</span><div class="thumb"></div><div class="thumb"></div><span class="chip ok">已完成</span></div>
+          <div class="row bad"><span>003</span><span>特写</span><span>5s</span><span>推门进屋并攥紧工牌<span class="why">被打回：一镜三动作</span></span><div class="thumb"></div><div class="thumb empty"></div><span class="chip bad">待重写</span></div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="t-11" style="margin-bottom:6px;">选中 003</div>
+        <div class="thumb" style="height:96px;"></div>
+        <div class="row-demo" style="justify-content:space-between;margin-top:8px;"><span class="t-12">时长</span><span class="t-12">5s（4–15）</span></div>
+        <div class="row-demo" style="margin-top:8px;"><button class="btn sm" style="flex:1">重出首帧</button><button class="btn sm" style="flex:1">重新抽帧</button></div>
+        <div style="border-top:1px solid var(--line);margin-top:12px;padding-top:10px;" class="t-12">
+          <div class="row-demo" style="justify-content:space-between;"><span>@CHR_林夏</span><span class="chip ok">已绑定</span></div>
+          <div class="row-demo" style="justify-content:space-between;margin-top:4px;"><span>@PRP_工牌</span><span class="chip warn">状态冲突</span></div>
+        </div>
+        <button class="btn bad wide" style="margin-top:12px;">按意见重写本镜</button>
+      </div>
+    </div>
+  </div>
+
+  <h2>规矩</h2>
+  <div class="card t-13" style="line-height:2;">
+    1. 页面只允许用本文件的 token，不准出现十六进制颜色。<br>
+    2. 同一类元素在 13 页里长得一样：按钮、状态标、表格行、阶段栏、检查栏。<br>
+    3. 页面之间只允许主区内容不同，壳子不变。<br>
+    4. 需要区分层级时加留白和分隔线，不换主题、不换字号档位。<br>
+    5. 暗色由同一个文件接管，页面不写任何暗色分支。
+  </div>
+</div>
+</body>
+</html>

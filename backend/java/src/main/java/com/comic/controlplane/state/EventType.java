@@ -1,0 +1,16 @@
+package com.comic.controlplane.state;
+
+/**
+ * 事件类型：只追加进 wf_event，按 seq_no 回放可还原任意时刻状态。
+ * 前 5 类来自原资料；READY、GATE_APPROVE、GATE_REVISE 是为「状态只能由事件推进」补的。
+ */
+public enum EventType {
+    READY,           // 前置依赖完成，环节变为可执行
+    DISPATCH,        // 派发
+    SUCCEED,         // 成功
+    INSUFFICIENT,    // 证据不足，重试
+    RETRY,           // 重试
+    REVISION_CAP,    // 修订用尽，转人工
+    GATE_APPROVE,    // 人工确认放行
+    GATE_REVISE      // 人工打回，附意见
+}

@@ -1,0 +1,47 @@
+# ---- control-plane 配置 ----
+server:
+  port: 8080
+  # Windows 控制台默认 GBK，日志里的中文会乱码，强制 UTF-8
+  servlet:
+    encoding:
+      charset: UTF-8
+      force: true
+
+spring:
+  application:
+    name: control-plane
+  datasource:
+    # 绝对路径由启动脚本传入；PRAGMA 直接挂在 URL 上，避免连接池换连接后失效
+    # 默认值按「在 backend/java 下启动」写：库文件在项目根的 db/ 下
+    url: jdbc:sqlite:${DB_PATH:../../db/app.db}?journal_mode=WAL&busy_timeout=5000&foreign_keys=on
+    driver-class-name: org.sqlite.JDBC
+    hikari:
+      maximum-pool-size: 1   # SQLite 单写者，连接池收敛为 1
+  sql:
+    init:
+      mode: never   # 由 DatabaseInitializer 执行 db/schema.sql（带 IF NOT EXISTS，可重复执行）
+
+comic:
+  control-plane:
+    agent-runtime:
+      cmd: ${AGENT_RUNTIME_CMD:python}
+      # 在 backend/java 下启动时，Agent 源码在 ../python/agent_runtime/
+      script: ${AGENT_RUNTIME_SCRIPT:../python/agent_runtime/runtime.py}
+      timeout-ms: 60000
+      # mock：第一期不调真模型，Java 侧直接返回 Mock 结果
+      # subprocess：拉起 agent-runtime 子进程，按信封收发
+      mode: ${AGENT_RUNTIME_MODE:mock}
+      # 演示「证据不足 → 重试」链路：这些环节在第 0 轮返回 insufficient_evidence
+      mock-insufficient-once: story.review
+    media-gateway:
+      url: ${MEDIA_GATEWAY_URL:http://localhost:8001}
+    llm:
+      mode: ${LLM_MODE:mock}
+      deepseek-key: ${DEEPSEEK_API_KEY:}
+      deepseek-base-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com}
+    revision:
+      max-rounds: 2
+
+logging:
+  level:
+    com.comic.controlplane: INFO

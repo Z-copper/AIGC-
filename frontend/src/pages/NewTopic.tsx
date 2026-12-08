@@ -1,0 +1,103 @@
+import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { PageShell } from '../components/PageShell'
+import { api } from '../api/client'
+
+export default function NewTopic() {
+  const nav = useNavigate()
+  const [topic, setTopic] = useState('深夜便利店')
+  const [genre, setGenre] = useState('都市奇幻')
+  const [eps, setEps] = useState(12)
+  const [budget, setBudget] = useState(600)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+
+  // 粗口径预估：单集约 46 积分，按集数线性估；真实预估来自 media-gateway
+  const estimate = Math.round(eps * 46)
+
+  async function create() {
+    setBusy(true)
+    setErr('')
+    try {
+      const run = await api.createRun({ stage: 'MARKET', projectId: 1, budgetCredit: budget })
+      nav(`/runs/${run.runNo}/workbench`)
+    } catch (e) {
+      setErr((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <PageShell
+      title="新建选题"
+      plain
+      inspector={undefined}
+      right={<span className="t-12">填完立刻能看到预估，不用等跑完才发现超预算</span>}
+    >
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 320px', gap: 'var(--s-5)' }}>
+        <div className="card" style={{ display: 'grid', gap: 'var(--s-4)' }}>
+          <div className="field">
+            <label>选题</label>
+            <input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="一句话说清讲什么" />
+          </div>
+          <div className="field">
+            <label>题材</label>
+            <select value={genre} onChange={(e) => setGenre(e.target.value)}>
+              <option>都市奇幻</option>
+              <option>悬疑推理</option>
+              <option>校园怪谈</option>
+              <option>古代言情</option>
+            </select>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--s-4)' }}>
+            <div className="field">
+              <label>集数</label>
+              <input type="number" value={eps} onChange={(e) => setEps(Number(e.target.value))} />
+            </div>
+            <div className="field">
+              <label>预算上限（积分）</label>
+              <input type="number" value={budget} onChange={(e) => setBudget(Number(e.target.value))} />
+            </div>
+          </div>
+          <div className="field">
+            <label>备注（可留空）</label>
+            <textarea rows={3} placeholder="比如：主角要有个记忆点，结尾留钩子" />
+          </div>
+          {err ? <div className="t-12" style={{ color: 'var(--danger)' }}>创建失败：{err}</div> : null}
+          <div style={{ display: 'flex', gap: 'var(--s-3)' }}>
+            <button className="btn primary" onClick={create} disabled={busy}>
+              {busy ? '正在建运行…' : '创建并开始市场分析'}
+            </button>
+            <button className="btn" onClick={() => nav('/projects')}>取消</button>
+          </div>
+        </div>
+
+        <div className="panel" style={{ display: 'grid', gap: 'var(--s-4)', alignContent: 'start' }}>
+          <div className="t-16">预估</div>
+          <div>
+            <div className="num">{estimate}</div>
+            <div className="t-11">积分（{eps} 集 × 约 46）</div>
+          </div>
+          <div className="inset">
+            <div className="t-12">预算上限 {budget}</div>
+            <div className="bar" style={{ marginTop: 'var(--s-2)' }}>
+              <i
+                style={{
+                  width: `${Math.min(100, Math.round((estimate / budget) * 100))}%`,
+                  background: estimate > budget ? 'var(--danger)' : 'var(--series-1)',
+                }}
+              />
+            </div>
+            <div className="t-11" style={{ marginTop: 'var(--s-2)' }}>
+              {estimate > budget ? '预估超出上限，建议减少集数或提高上限' : '预估在上限内，出片前还会再确认一次'}
+            </div>
+          </div>
+          <div className="t-11">
+            真实预估在出片前由 media-gateway 按镜头明细重算，这里只是先给个量级。
+          </div>
+        </div>
+      </div>
+    </PageShell>
+  )
+}

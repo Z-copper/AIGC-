@@ -1,0 +1,49 @@
+# Java / Maven
+backend/java/target/
+backend/java/.mvn/wrapper/maven-wrapper.jar
+*.class
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# Node / 前端
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/.tmp/
+
+# SQLite 运行时库（开发库不入库；schema.sql 入库）
+*.db
+*.db-wal
+*.db-shm
+!db/.gitkeep
+
+# IDE
+.idea/
+.vscode/
+*.iml
+.DS_Store
+
+# 环境/密钥
+.env
+.env.local
+*.local
+
+# 产物与日志
+.artifacts/
+logs/
+artifacts/
+runs/
+
+# 原型参考截图：来自第三方开源项目，仅本地参考，不随仓库分发
+docs/proto/*.png
+docs/proto/*.webp
+docs/proto/*.jpg
+# 依赖这些截图的对比页也一并排除（theme.html / page-storyboard.html 是自带的，正常提交）
+docs/proto/gallery*.html
