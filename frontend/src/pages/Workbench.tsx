@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { api, type RunDetail, type TimelineEvent } from '../api/client'
+import { api, type BudgetView, type RunDetail, type TimelineEvent } from '../api/client'
 import PageShell from '../components/PageShell'
 import { STATE_LABEL, stateChip } from '../lib/constants'
 import { DEMO_RUN, DEMO_TIMELINE } from '../lib/demo'
@@ -9,6 +9,7 @@ export default function Workbench() {
   const { runNo = '' } = useParams()
   const [run, setRun] = useState<RunDetail>(DEMO_RUN)
   const [events, setEvents] = useState<TimelineEvent[]>(DEMO_TIMELINE)
+  const [budget, setBudget] = useState<BudgetView | null>(null)
   const [live, setLive] = useState(false)
   const [msg, setMsg] = useState('')
   const [comment, setComment] = useState('')
@@ -19,6 +20,8 @@ export default function Workbench() {
       setRun(d)
       setEvents(t.events)
       setLive(true)
+      // 预算独立取：取不到不影响主页面
+      api.budget(runNo).then(setBudget).catch(() => setBudget(null))
     } catch {
       setLive(false) // 没有这个运行号就退回占位数据，页面不白屏
     }
@@ -73,11 +76,28 @@ export default function Workbench() {
         <div className="panel" style={{ display: 'grid', gap: 'var(--s-4)' }}>
           <div>
             <div className="t-11">预算</div>
-            <div className="num">{run.spentCredit}</div>
-            <div className="t-11">上限 {run.budgetCredit}</div>
-            <div className="bar" style={{ marginTop: 'var(--s-2)' }}>
-              <i style={{ width: `${Math.min(100, Math.round((run.spentCredit / run.budgetCredit) * 100))}%` }} />
+            <div className="num">{budget ? budget.actual : run.spentCredit}</div>
+            <div className="t-11">
+              已实扣 · 上限 {budget ? budget.limit : run.budgetCredit}
+              {budget && budget.reserved > 0 ? ` · 预占 ${budget.reserved}` : ''}
             </div>
+            <div className="bar" style={{ marginTop: 'var(--s-2)' }}>
+              <i
+                style={{
+                  width: `${Math.min(
+                    100,
+                    Math.round(
+                      ((budget ? budget.actual + budget.reserved : run.spentCredit) /
+                        (budget ? budget.limit : run.budgetCredit)) * 100,
+                    ),
+                  )}%`,
+                  background: budget?.brake === 'BRAKED' ? 'var(--danger)' : undefined,
+                }}
+              />
+            </div>
+            {budget?.brake === 'BRAKED' ? (
+              <div className="chip bad" style={{ marginTop: 'var(--s-2)' }}>预算已刹车，等调高上限</div>
+            ) : null}
           </div>
 
           <div className="inset">

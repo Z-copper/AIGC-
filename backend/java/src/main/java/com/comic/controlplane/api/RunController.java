@@ -58,6 +58,21 @@ public class RunController {
         return ApiResponse.ok(service.detail(runNo));
     }
 
+    @GetMapping("/runs/{runNo}/budget")
+    public ApiResponse budget(@PathVariable String runNo) {
+        return ApiResponse.ok(service.budget(runNo));
+    }
+
+    public record RaiseBudgetRequest(Integer limitCredit) {
+    }
+
+    /** 调高上限并解除刹车：钱不够就停下等人工加额度，加完接着跑。 */
+    @PostMapping("/runs/{runNo}/budget")
+    public ApiResponse raiseBudget(@PathVariable String runNo, @RequestBody RaiseBudgetRequest body) {
+        int limit = body.limitCredit() == null ? 0 : body.limitCredit();
+        return ApiResponse.ok(service.raiseBudget(runNo, limit));
+    }
+
     @GetMapping("/meta")
     public ApiResponse meta() {
         return ApiResponse.ok(Map.of("nodes", service.totalNodes()));

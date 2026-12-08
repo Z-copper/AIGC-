@@ -15,5 +15,10 @@ public enum EventType {
     GATE_APPROVE,    // 人工确认放行
     GATE_REVISE,     // 人工打回，附意见
     ASSET_APPROVE,   // 单个角色外观审查通过
-    ASSET_REVISE     // 单个角色外观不满意，附意见
+    ASSET_REVISE,    // 单个角色外观不满意，附意见
+    BUDGET_RESERVE,  // 派发前预占积分
+    BUDGET_COMMIT,   // 成功后按实扣结算
+    BUDGET_RELEASE,  // 失败/只报价，释放预占
+    BUDGET_BRAKED,   // 余额不足，刹车
+    BUDGET_TOPUP     // 人工调高上限，解除刹车
 }

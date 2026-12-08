@@ -61,6 +61,13 @@ export type CastView = {
   members: CastMember[]
 }
 
+export type BudgetView = {
+  limit: number
+  reserved: number
+  actual: number
+  brake: string
+}
+
 export const api = {
   createRun: (body: { stage?: string; projectId?: number; budgetCredit?: number }) =>
     request<RunDetail>('/api/runs', { method: 'POST', body: JSON.stringify(body) }),
@@ -84,6 +91,14 @@ export const api = {
 
   /** 人物外观审查：出完定妆图后逐个角色确认 */
   cast: (runNo: string) => request<CastView>(`/api/runs/${runNo}/cast`),
+
+  budget: (runNo: string) => request<BudgetView>(`/api/runs/${runNo}/budget`),
+
+  raiseBudget: (runNo: string, limitCredit: number) =>
+    request<BudgetView>(`/api/runs/${runNo}/budget`, {
+      method: 'POST',
+      body: JSON.stringify({ limitCredit }),
+    }),
 
   reviewCast: (runNo: string, anchor: string, decision: 'APPROVE' | 'REVISE', comment = '') =>
     request<CastView>(`/api/runs/${runNo}/cast/${encodeURIComponent(anchor)}/review`, {

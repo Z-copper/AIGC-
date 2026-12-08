@@ -48,6 +48,11 @@ class EstimateIn(BaseModel):
 
 
 class GenerateIn(BaseModel):
+    """seconds 是**总秒数**（count 个镜头的合计），不是单镜时长。
+
+    控制面下单时按 镜数 × 单镜秒数 折算好再传，避免批量时按单镜算导致少扣。
+    """
+
     runNo: str
     channel: str
     count: int = 1

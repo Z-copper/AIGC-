@@ -1,5 +1,7 @@
 package com.comic.controlplane.api;
 
+import com.comic.controlplane.budget.BudgetService;
+import com.comic.controlplane.budget.MediaGatewayClient;
 import com.comic.controlplane.config.ControlPlaneProperties;
 import com.comic.controlplane.dag.DagNode;
 import com.comic.controlplane.dag.DagRegistry;
@@ -35,14 +37,24 @@ public class RunService {
     private final AgentDispatcher dispatcher;
     private final ControlPlaneProperties props;
     private final CastService castService;
+    private final BudgetService budgetService;
+    private final MediaGatewayClient gateway;
+
+    /** 单集镜数与单镜秒数：先用固定值，第二期改成从分镜稿读真实值。 */
+    private static final int SHOTS_PER_EPISODE = 14;
+    private static final int SAMPLE_SHOTS = 2;
+    private static final double SHOT_SECONDS = 4.0;
 
     public RunService(RunRepository repo, DagRegistry registry, AgentDispatcher dispatcher,
-                      ControlPlaneProperties props, CastService castService) {
+                      ControlPlaneProperties props, CastService castService,
+                      BudgetService budgetService, MediaGatewayClient gateway) {
         this.repo = repo;
         this.registry = registry;
         this.dispatcher = dispatcher;
         this.props = props;
         this.castService = castService;
+        this.budgetService = budgetService;
+        this.gateway = gateway;
     }
 
     public int totalNodes() {
@@ -136,7 +148,7 @@ public class RunService {
 
         List<RunRepository.StepRow> steps = repo.listSteps(run.id());
         String status = computeStatus(steps);
-        repo.updateRunStatus(run.id(), status, run.spentCredit());
+        repo.updateRunStatus(run.id(), status);
 
         Map<String, String> states = new LinkedHashMap<>();
         steps.forEach(s -> states.put(s.stepKey(), s.state()));
@@ -186,13 +198,34 @@ public class RunService {
         String taskId = "t-" + key.substring(0, 16);
         String comment = step.revisionNo() > 0 ? repo.lastRemark(run.id(), step.id()).orElse("") : "";
 
+        // ---- 预算：先问价再预占，跑完结算 ----
+        MediaPlan plan = planMedia(run, step.stepKey());
+        int reserved = budgetService.reserve(run.id(), plan.reserve());
+        if (reserved > 0) {
+            repo.appendEvent(run.id(), step.id(), EventType.BUDGET_RESERVE.name(), taskId,
+                    AgentDispatcher.fingerprint(taskId + "|reserve|" + reserved),
+                    "预占 " + reserved + " 积分" + (plan.note().isBlank() ? "" : "（" + plan.note() + "）"));
+        }
+        int actual = 0;
+        try {
+            if (plan.gatewayCall() != null) {
+                actual = gateway.generate(run.runNo(), plan.gatewayCall().channel(),
+                        plan.gatewayCall().count(), plan.gatewayCall().totalSeconds());
+            }
+        } catch (RuntimeException e) {
+            budgetService.release(run.id(), reserved);
+            repo.appendEvent(run.id(), step.id(), EventType.BUDGET_RELEASE.name(), taskId,
+                    AgentDispatcher.fingerprint(taskId + "|release|" + reserved), "网关下单失败，释放预占");
+            throw e;
+        }
+
         if (!repo.eventExists(taskId, EventType.DISPATCH.name(), key)) {
             repo.appendEvent(run.id(), step.id(), EventType.DISPATCH.name(), taskId, key, null);
         }
         repo.updateStep(step.id(), StepState.RUNNING.name(), step.revisionNo(), key);
 
         TaskEnvelope envelope = TaskEnvelope.of(taskId, key, step.stepKey(), run.runNo(),
-                step.revisionNo(), upstream, 0, comment);
+                step.revisionNo(), upstream, reserved, comment);
         ResultEnvelope result = dispatcher.dispatch(envelope);
 
         StateMachine.AfterResult after = StateMachine.afterResult(
@@ -210,6 +243,70 @@ public class RunService {
             }
         }
         repo.updateStep(step.id(), after.state().name(), after.revisionNo(), key);
+
+        // ---- 结算：成功按实扣，失败/没产出就释放 ----
+        boolean settledOk = after.state() == StepState.SUCCEEDED
+                || after.state() == StepState.WAITING_GATE;
+        if (settledOk) {
+            budgetService.settle(run.id(), reserved, actual);
+            repo.appendEvent(run.id(), step.id(), EventType.BUDGET_COMMIT.name(), taskId,
+                    AgentDispatcher.fingerprint(taskId + "|commit|" + reserved + "|" + actual),
+                    "实扣 " + actual + " 积分" + (reserved != actual ? "（释放预占差额 " + (reserved - actual) + "）" : ""));
+        } else {
+            budgetService.release(run.id(), reserved);
+            repo.appendEvent(run.id(), step.id(), EventType.BUDGET_RELEASE.name(), taskId,
+                    AgentDispatcher.fingerprint(taskId + "|release|" + reserved), "未成功，释放预占 " + reserved);
+        }
+    }
+
+    /** 一步的媒体计划：预占多少、要不要真下单。非媒体环节只按 DAG 里的定额。 */
+    private record MediaPlan(int reserve, GatewayCall gatewayCall, String note) {
+    }
+
+    /** 下单参数。seconds 是**单镜**秒数，下单时按 镜数×单镜秒数 折算成总秒数传给网关。 */
+    private record GatewayCall(String channel, int count, double secondsPerShot) {
+
+        double totalSeconds() {
+            return secondsPerShot * Math.max(1, count);
+        }
+    }
+
+    private MediaPlan planMedia(RunRepository.RunRow run, String stepKey) {
+        return switch (stepKey) {
+            // 只报价，不下单、不预占：这一步就是用来告诉你整集要多少钱
+            case "media.estimate" -> {
+                int quoted = gateway.estimate(run.runNo(), 1, SHOTS_PER_EPISODE);
+                yield new MediaPlan(0, null, "整集预估 " + quoted + " 积分（仅报价，不预占不扣费）");
+            }
+            // 样片先出 2 镜，确认过才全量
+            case "media.sample" -> new MediaPlan(
+                    gateway.quote(run.runNo(), "VIDEO", SAMPLE_SHOTS, SHOT_SECONDS),
+                    new GatewayCall("VIDEO", SAMPLE_SHOTS, SHOT_SECONDS), "样片 " + SAMPLE_SHOTS + " 镜");
+            case "media.render" -> new MediaPlan(
+                    gateway.quote(run.runNo(), "VIDEO", SHOTS_PER_EPISODE, SHOT_SECONDS),
+                    new GatewayCall("VIDEO", SHOTS_PER_EPISODE, SHOT_SECONDS), "全量 " + SHOTS_PER_EPISODE + " 镜");
+            case "media.audio" -> new MediaPlan(
+                    gateway.quote(run.runNo(), "AUDIO", 1, SHOTS_PER_EPISODE * SHOT_SECONDS),
+                    new GatewayCall("AUDIO", 1, SHOTS_PER_EPISODE * SHOT_SECONDS), "配音与字幕");
+            case "media.edit" -> new MediaPlan(
+                    gateway.quote(run.runNo(), "EDIT", SHOTS_PER_EPISODE, 0),
+                    new GatewayCall("EDIT", SHOTS_PER_EPISODE, 0), "剪辑合成 " + SHOTS_PER_EPISODE + " 镜");
+            default -> {
+                DagNode node = nodeOrDefault(stepKey);
+                yield new MediaPlan(node == null ? 0 : node.credit(), null, "");
+            }
+        };
+    }
+
+    /** 按当前运行的阶段取节点定额；取不到就按 0 处理（node() 找不到会抛，这里用 index 查）。 */
+    private DagNode nodeOrDefault(String stepKey) {
+        for (Stage stage : Stage.values()) {
+            DagNode n = registry.get(stage).index().get(stepKey);
+            if (n != null) {
+                return n;
+            }
+        }
+        return null;
     }
 
     /** 前置都成功的 PENDING 环节置为 READY，并记事件。 */
@@ -275,7 +372,7 @@ public class RunService {
         StageDag dag = registry.get(Stage.valueOf(run.stage()));
         promote(run, dag);
         List<RunRepository.StepRow> steps = repo.listSteps(run.id());
-        repo.updateRunStatus(run.id(), computeStatus(steps), run.spentCredit());
+        repo.updateRunStatus(run.id(), computeStatus(steps));
 
         return new ApiResponse.GateData(stepKey, after.state().name(), after.revisionNo(), seq);
     }
@@ -304,6 +401,33 @@ public class RunService {
 
     public List<ApiResponse.StepBrief> listRuns() {
         return List.of();
+    }
+
+    /** 预算快照：上限 / 已预占 / 已实扣 / 刹车状态。 */
+    public BudgetService.Budget budget(String runNo) {
+        RunRepository.RunRow run = mustFindRun(runNo);
+        return budgetService.read(run.id());
+    }
+
+    /** 调高预算上限并解除刹车。 */
+    @Transactional
+    public BudgetService.Budget raiseBudget(String runNo, int limitCredit) {
+        RunRepository.RunRow run = mustFindRun(runNo);
+        if (limitCredit <= 0) {
+            throw new ApiError(400, "limitCredit 必须大于 0");
+        }
+        BudgetService.Budget after = budgetService.raise(run.id(), limitCredit);
+        // 调额也要留痕。wf_event.step_id 非空，挂到「费用预估」这个环节上最贴近语义；
+        // 没有该环节（非媒体阶段）就挂到第一个环节，备注里写明是预算变更。
+        long anchorStepId = repo.findStep(run.id(), "media.estimate")
+                .or(() -> repo.listSteps(run.id()).stream().findFirst())
+                .map(RunRepository.StepRow::id)
+                .orElseThrow(() -> new ApiError(409, "这个运行还没有任何环节"));
+        repo.appendEvent(run.id(), anchorStepId, EventType.BUDGET_TOPUP.name(),
+                "budget-" + run.runNo(),
+                AgentDispatcher.fingerprint(runNo + "|topup|" + limitCredit),
+                "预算上限调到 " + limitCredit);
+        return after;
     }
 
     // ---------------------------------------------------------------- 工具

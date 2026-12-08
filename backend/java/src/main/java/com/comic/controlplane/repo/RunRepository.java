@@ -72,8 +72,13 @@ public class RunRepository {
         return n == null ? 0 : n;
     }
 
-    public void updateRunStatus(long runId, String status, int spentCredit) {
-        jdbc.update("UPDATE wf_run SET status=?, spent_credit=? WHERE id=?", status, spentCredit, runId);
+    /**
+     * 只更新运行状态。
+     * 花费由 BudgetService.addSpent 单独累加，这里不要回写 spent——
+     * 否则会拿派发开始时的旧值把刚结算的钱覆盖掉。
+     */
+    public void updateRunStatus(long runId, String status) {
+        jdbc.update("UPDATE wf_run SET status=? WHERE id=?", status, runId);
     }
 
     // ---------- 步骤 ----------
@@ -164,6 +169,47 @@ public class RunRepository {
                 (rs, i) -> new ArtifactRow(rs.getString("step_key"), rs.getString("artifact_type"),
                         rs.getString("ref_uri"), rs.getInt("version"), rs.getString("content_fp")),
                 stepId).stream().findFirst();
+    }
+
+    // ---------- 预算令牌 ----------
+
+    public record BudgetRow(long runId, int limit, int reserved, int actual, String brake, int version) {
+    }
+
+    public Optional<BudgetRow> findBudget(long runId) {
+        return jdbc.query("SELECT run_id, limit_credit, reserved_credit, actual_credit, brake_status, version "
+                        + "FROM budget_token WHERE run_id=? AND is_deleted=0",
+                (rs, i) -> new BudgetRow(rs.getLong("run_id"), rs.getInt("limit_credit"),
+                        rs.getInt("reserved_credit"), rs.getInt("actual_credit"),
+                        rs.getString("brake_status"), rs.getInt("version")),
+                runId).stream().findFirst();
+    }
+
+    /** 乐观锁预占：版本对不上就返回 false，由调用方重试。 */
+    public boolean tryReserve(long runId, int amount, int expectVersion) {
+        return jdbc.update("UPDATE budget_token SET reserved_credit=reserved_credit+?, version=version+1 "
+                + "WHERE run_id=? AND version=? AND is_deleted=0 AND brake_status='OPEN'",
+                amount, runId, expectVersion) == 1;
+    }
+
+    /** 结算：释放预占，累加实扣。 */
+    public boolean trySettle(long runId, int reservedDelta, int actualDelta, int expectVersion) {
+        return jdbc.update("UPDATE budget_token SET reserved_credit=reserved_credit-?, "
+                        + "actual_credit=actual_credit+?, version=version+1 "
+                        + "WHERE run_id=? AND version=? AND is_deleted=0",
+                reservedDelta, actualDelta, runId, expectVersion) == 1;
+    }
+
+    public void setBrake(long runId, String status) {
+        jdbc.update("UPDATE budget_token SET brake_status=?, version=version+1 WHERE run_id=?", status, runId);
+    }
+
+    public void updateBudgetLimit(long runId, int limit) {
+        jdbc.update("UPDATE budget_token SET limit_credit=?, version=version+1 WHERE run_id=?", limit, runId);
+    }
+
+    public void addSpent(long runId, int delta) {
+        jdbc.update("UPDATE wf_run SET spent_credit = spent_credit + ? WHERE id=?", delta, runId);
     }
 
     // ---------- 人物外观审查 ----------

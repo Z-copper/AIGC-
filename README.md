@@ -26,7 +26,7 @@ AIGC漫剧自动化/
 │   │   │   ├── envelope/      任务信封 / 结果信封 / 产物引用
 │   │   │   ├── repo/          运行与步骤读写
 │   │   │   └── config/        SQLite 自动建表、CORS、配置
-│   │   ├── src/main/resources/workflow.dag   34 环节 / 9 道人工门
+│   │   ├── src/main/resources/workflow.dag   34 环节 / 9 道人工门 / 每步预占积分
 │   │   └── pom.xml, mvnw, Dockerfile
 │   └── python/                Python 后端
 │       ├── agent_runtime/     内容生产运行时（Pydantic v2 + LangGraph）
@@ -132,6 +132,9 @@ git push gitee main
 
 - **不接真模型**：Agent 与网关全是 Mock，产物结构真实、正文占位，不花钱。
   `LLM_MODE=real` + `DEEPSEEK_API_KEY` 是留给第二期的开关，第一期不设也能跑。
+- **预算真的会扣**：DAG 第 5 列是每步预占积分，派发前预占、成功后实扣、失败释放；
+  媒体阶段按 media-gateway 报价预占并真下单（Provider 仍是 Mock）。钱不够会刹车并返回 409，
+  可以用 `POST /api/runs/{runNo}/budget` 调高上限后接着跑，绝不超支硬跑。
 - **判据只有 7 条**：分镜 4 条（时长区间、一镜一动作、运镜动机、锚点必填），
   市场 / 故事 / 媒体各 1 条；原资料的 138 条第二期补。
 - **评测用例 4 条**：验证「初审 → 打回 → 修订 → 通过」闭环，254 条第二期补。

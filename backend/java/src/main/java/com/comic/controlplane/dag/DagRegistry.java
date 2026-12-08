@@ -87,10 +87,18 @@ public class DagRegistry {
         String label = parts[1].trim();
         String deps = parts[2].trim();
         boolean gate = parts.length >= 4 && "GATE".equalsIgnoreCase(parts[3].trim());
+        int credit = 0;
+        if (parts.length >= 5) {
+            try {
+                credit = Integer.parseInt(parts[4].trim());
+            } catch (NumberFormatException e) {
+                throw new IllegalStateException("第 5 列必须是整数积分: " + text);
+            }
+        }
         List<String> dependsOn = deps.equals("-") || deps.isEmpty()
                 ? List.of()
                 : List.of(deps.split(",")).stream().map(String::trim).toList();
-        return new DagNode(key, label, dependsOn, gate);
+        return new DagNode(key, label, dependsOn, gate, credit);
     }
 
     /** 校验依赖存在且无环。 */

@@ -1,46 +1,47 @@
 # 工作流定义（第一期）
-# 格式：步骤键 | 中文名 | 前置依赖（逗号分隔，无依赖写 -） | 可选标记 GATE
+# 格式：步骤键 | 中文名 | 前置依赖（逗号分隔，无依赖写 -） | 可选标记 GATE | 单步预占积分
 # 说明：GATE 表示这个环节跑完要停下来等人工确认；人工门是挂在环节上的标记，不是独立环节。
+#      第 5 列是派发前预占的积分。媒体阶段真正走网关报价的环节写 0，预占额以网关报价为准。
 # 这份清单是我按原资料业务流程图起草的（原文只写「30 多个环节、9 个人工门」，未列清单）。
 
 [MARKET]
-market.topic | 选题拆解 | -
-market.trend | 题材趋势分析 | market.topic
-market.competitor | 对标作品拆解 | market.topic
-market.audience | 受众与卖点 | market.topic
-market.positioning | 定位建议 | market.trend,market.competitor,market.audience
-market.report | 市场分析报告 | market.positioning | GATE
+market.topic | 选题拆解 | - | | 2
+market.trend | 题材趋势分析 | market.topic | | 2
+market.competitor | 对标作品拆解 | market.topic | | 3
+market.audience | 受众与卖点 | market.topic | | 2
+market.positioning | 定位建议 | market.trend,market.competitor,market.audience | | 3
+market.report | 市场分析报告 | market.positioning | GATE | 2
 
 [STORY]
-story.premise | 故事前提 | -
-story.outline | 故事大纲 | story.premise | GATE
-story.episodes | 分集拆分 | story.outline | GATE
-story.world | 世界观与场景 | story.episodes
-story.characters | 角色设定 | story.episodes
-story.props | 道具清单 | story.characters
-story.script | 剧本 | story.world,story.characters,story.props | GATE
-story.review | 剧本语义评审 | story.script
+story.premise | 故事前提 | - | | 2
+story.outline | 故事大纲 | story.premise | GATE | 4
+story.episodes | 分集拆分 | story.outline | GATE | 4
+story.world | 世界观与场景 | story.episodes | | 3
+story.characters | 角色设定 | story.episodes | | 4
+story.props | 道具清单 | story.characters | | 2
+story.script | 剧本 | story.world,story.characters,story.props | GATE | 8
+story.review | 剧本语义评审 | story.script | | 1
 
 [BOARD]
-board.assets | 登记角色场景道具 | -
-board.anchor-check | 锚点引用校验 | board.assets
-board.refimage | 角色三视图 | board.anchor-check | GATE
-board.storyboard | 分镜稿 | board.assets | GATE
-board.timing | 时长排布 | board.storyboard
-board.judge | 分镜判据检查 | board.timing
-board.revise | 只重写被打回镜头 | board.judge
-board.props | 道具三态账本 | board.revise
-board.firstframe | 镜头首帧图 | board.refimage,board.props
+board.assets | 登记角色场景道具 | - | | 1
+board.anchor-check | 锚点引用校验 | board.assets | | 1
+board.refimage | 角色三视图 | board.anchor-check | GATE | 12
+board.storyboard | 分镜稿 | board.assets | GATE | 4
+board.timing | 时长排布 | board.storyboard | | 1
+board.judge | 分镜判据检查 | board.timing | | 1
+board.revise | 只重写被打回镜头 | board.judge | | 3
+board.props | 道具三态账本 | board.revise | | 1
+board.firstframe | 镜头首帧图 | board.refimage,board.props | | 10
 
 [MEDIA]
-media.estimate | 费用预估 | - | GATE
-media.reserve | 预算预占 | media.estimate
-media.sample | 样片 | media.reserve | GATE
-media.sample-check | 样片身份比对 | media.sample
-media.render | 全量出片 | media.sample-check
-media.identity | 逐镜身份比对 | media.render
-media.redo | 漂移镜头重出 | media.identity
-media.audio | 配音与字幕 | media.redo
-media.edit | 剪辑合成 | media.audio
-media.final | 成片预览 | media.edit | GATE
-media.reconcile | 实扣与预估对账 | media.final
+media.estimate | 费用预估 | - | GATE | 0
+media.reserve | 预算预占 | media.estimate | | 0
+media.sample | 样片 | media.reserve | GATE | 0
+media.sample-check | 样片身份比对 | media.sample | | 1
+media.render | 全量出片 | media.sample-check | | 0
+media.identity | 逐镜身份比对 | media.render | | 1
+media.redo | 漂移镜头重出 | media.identity | | 10
+media.audio | 配音与字幕 | media.redo | | 0
+media.edit | 剪辑合成 | media.audio | | 0
+media.final | 成片预览 | media.edit | GATE | 1
+media.reconcile | 实扣与预估对账 | media.final | | 0
