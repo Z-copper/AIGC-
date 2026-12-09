@@ -85,18 +85,25 @@ function DecisionChip({ c }: { c: StoryCharacter }) {
 }
 
 /**
- * 人物小传：主角用 premise 三件套（want/wound/flaw），配角用 role+外貌+年龄拼装。
+ * 人物小传：角色设定自带的 want/wound/flaw 优先（现在每个角色都有）；
+ * 老产物没有三项时，主角回退到故事前提里的三件套，配角只显示角色+外貌。
  * 数据都来自真产物，没有就显示「—」，不编小传。
  */
 function Bio({ c, premise }: { c: StoryCharacter; premise: StoryPremise | null }) {
   const isProtagonist = premise?.protagonist?.name === c.name
-  if (isProtagonist) {
+  const fallback = isProtagonist ? premise?.protagonist : null
+  const want = c.want || fallback?.want || ''
+  const wound = c.wound || fallback?.wound || ''
+  const flaw = c.flaw || fallback?.flaw || ''
+  if (want || wound || flaw) {
     return (
       <div className="inset" style={{ marginTop: 'var(--s-2)' }}>
-        <div className="t-11" style={{ color: 'var(--text-3)' }}>人物小传 · 主角</div>
-        <div className="t-12" style={{ marginTop: 4 }}>想要的：{premise?.protagonist?.want || '—'}</div>
-        <div className="t-12">被什么伤过：{premise?.protagonist?.wound || '—'}</div>
-        <div className="t-12">致命缺陷：{premise?.protagonist?.flaw || '—'}</div>
+        <div className="t-11" style={{ color: 'var(--text-3)' }}>
+          人物小传{isProtagonist ? ' · 主角' : ''}
+        </div>
+        <div className="t-12" style={{ marginTop: 4 }}>想要的：{want || '—'}</div>
+        <div className="t-12">被什么伤过：{wound || '—'}</div>
+        <div className="t-12">致命缺陷：{flaw || '—'}</div>
       </div>
     )
   }

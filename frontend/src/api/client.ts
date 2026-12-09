@@ -69,6 +69,10 @@ export type StoryCharacter = {
   role?: string
   look: string
   ageBand?: string
+  /** 人物内核三项（story.characters 产出；老产物没有） */
+  want?: string
+  wound?: string
+  flaw?: string
   /** 出图时不许变的特征 */
   locked?: string[]
   /** story=文字设定里有；cast=只有定妆图见过，没见过文字 */
