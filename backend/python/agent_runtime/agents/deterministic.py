@@ -32,6 +32,9 @@ STEPS = {
     "media.estimate",
     "media.reserve",
     "media.reconcile",
+    "media.audio",
+    "media.sample-check",
+    "media.identity",
 }
 
 # 单价与 media_gateway 的 PRICE_TABLE 同口径；改价要两处一起改，否则预估和账单会打架
@@ -350,6 +353,135 @@ def media_reconcile(out_dir: Path, run_no: str, upstream: str, variables: Dict[s
             "overBudget": diff > 0, "note": note}
 
 
+_BUILDERS = {}
+
+
+def media_audio(out_dir: Path, run_no: str, upstream: str,
+                variables: Dict[str, str]) -> Dict[str, Any]:
+    """配音清单：把剧本台词切成待配音条目。
+
+    TTS 还没接（要选音色、按字计费），所以这里只算清单和预算，
+    status 一律「待配音」，不假装已经合成了音轨。
+    """
+    script = _take(out_dir, run_no, upstream, "story.script") or {}
+    scenes = script.get("scenes") or []
+    if not scenes:
+        raise MissingUpstream("没有剧本（story.script），配音清单没有输入")
+
+    chars = (_take(out_dir, run_no, upstream, "story.characters") or {}).get("characters") or []
+    name_of = {str(c.get("anchor")): _clip(c.get("name"), 20) for c in chars}
+
+    items = []
+    for scene in scenes:
+        for i, beat in enumerate(scene.get("beats") or [], start=1):
+            line = str(beat.get("dialogue") or "").strip()
+            if not line:
+                continue
+            anchor = str(beat.get("characterAnchor") or "")
+            cn = len(re.findall(r"[\u4e00-\u9fff]", line))
+            items.append({
+                "sceneNo": int(scene.get("no") or 0),
+                "beatNo": i,
+                "anchor": anchor,
+                "speaker": name_of.get(anchor, anchor),
+                "text": _clip(line, 120),
+                "chars": cn,
+                # 中文配音按 5 字/秒估，宁长不短，方便排时间轴
+                "estSec": round(cn / 5.0, 1),
+                "status": "待配音",
+            })
+
+    total_chars = sum(i["chars"] for i in items)
+    return {
+        "episodeNo": int(variables.get("episodeNo") or script.get("episodeNo") or 1),
+        "voiceoverItems": items[:60],
+        "itemCount": len(items),
+        "totalChars": total_chars,
+        "estSec": round(total_chars / 5.0, 1),
+        "tts": "not-wired",
+        "note": "TTS 未接入：清单与预算已就绪，接上音色后按本清单顺序逐条合成",
+    }
+
+
+def _check_clips(out_dir: Path, run_no: str, upstream: str,
+                 step_key: str) -> list:
+    art = _take(out_dir, run_no, upstream, step_key) or {}
+    return art.get("clips") or []
+
+
+def media_sample_check(out_dir: Path, run_no: str, upstream: str,
+                       variables: Dict[str, str]) -> Dict[str, Any]:
+    """样片检查：只做能机械判的事（文件在不在、时长、条数、模型）。
+
+    人物长得像不像要人脸比对，那是另一件事，这里明确标出来，不放行也不假装。
+    """
+    clips = _check_clips(out_dir, run_no, upstream, "media.sample")
+    if not clips:
+        raise MissingUpstream("没有样片产物（media.sample）")
+
+    items = []
+    for c in clips:
+        url = str(c.get("url") or "")
+        rel = url.split("/artifacts/", 1)[-1] if "/artifacts/" in url else url.lstrip("/")
+        exists = (Path(out_dir) / rel).exists()
+        sec = float(c.get("durationSec") or 0)
+        ok = exists and 4.0 <= sec <= 12.0
+        items.append({
+            "shotNo": int(c.get("shotNo") or 0),
+            "rule": "样片段可播",
+            "passed": ok,
+            "message": "文件存在，时长 %.0f 秒" % sec if ok
+                       else ("文件缺失：" + rel if not exists else "时长异常：%.1f 秒" % sec),
+        })
+
+    passed = sum(1 for i in items if i["passed"])
+    return {
+        "items": items,
+        "passed": passed,
+        "failed": len(items) - passed,
+        "identityCheck": "not-wired",
+        "note": "身份比对未接入（需人脸比对能力），本环节只做结构与时长校验",
+    }
+
+
+def media_identity(out_dir: Path, run_no: str, upstream: str,
+                   variables: Dict[str, str]) -> Dict[str, Any]:
+    """逐镜身份校验：结构层面能查的先查，人脸比对待接入。
+
+    比值（同一张脸在多个镜头里差多少）需要人脸模型，本地没有就明确写
+    not-wired，并把结构校验做扎实——否则下游会以为「已核对过一致性」。
+    """
+    clips = _check_clips(out_dir, run_no, upstream, "media.render")
+    if not clips:
+        raise MissingUpstream("没有全量出片产物（media.render）")
+
+    items = []
+    for c in clips:
+        url = str(c.get("url") or "")
+        rel = url.split("/artifacts/", 1)[-1] if "/artifacts/" in url else url.lstrip("/")
+        exists = (Path(out_dir) / rel).exists()
+        planned = float(c.get("durationSec") or 0)
+        items.append({
+            "shotNo": int(c.get("shotNo") or 0),
+            "exists": exists,
+            "plannedSec": planned,
+            "identity": "not-wired",
+            "verdict": "结构通过" if exists else "文件缺失",
+        })
+
+    missing = [i["shotNo"] for i in items if not i["exists"]]
+    return {
+        "items": items,
+        "shotCount": len(items),
+        "missing": missing,
+        "drifted": [],
+        "identityCheck": "not-wired",
+        "note": "人脸比对未接入：drifted 恒为空，重出环节请人工指定漂移镜头",
+    }
+
+
+# 注册表必须放在所有 builder 之后：Python 在模块加载时求值，
+# 放到定义前会 NameError（这几个是后加环节时踩过的）
 _BUILDERS = {
     "board.assets": board_assets,
     "board.anchor-check": board_anchor_check,
@@ -359,6 +491,9 @@ _BUILDERS = {
     "media.estimate": media_estimate,
     "media.reserve": media_reserve,
     "media.reconcile": media_reconcile,
+    "media.audio": media_audio,
+    "media.sample-check": media_sample_check,
+    "media.identity": media_identity,
 }
 
 

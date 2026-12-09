@@ -25,7 +25,7 @@ from typing import Any, Dict, List, Optional
 
 from agents.deterministic import MissingUpstream, _clip, _take
 
-STEPS = {"board.refimage"}
+STEPS = {"board.refimage", "board.firstframe"}
 
 # 只用最低价档；贵的型号（5.5 / 5.0 Pro）是会员档，非会员提交会被拒
 DEFAULT_MODEL = "seedream_5.0_lite"
@@ -202,8 +202,16 @@ def _render_one(cfg: Dict[str, Any], canvas_id: str, prompt: str, title: str,
     return rid
 
 
-def build(out_dir, run_no: str, revision_no: int,
+def build(step_key: str, out_dir, run_no: str, revision_no: int,
           variables: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+    """按环节分发：定妆照 / 镜头首帧图。"""
+    if step_key == "board.firstframe":
+        return build_firstframe(out_dir, run_no, revision_no, variables or {})
+    return build_refimage(out_dir, run_no, revision_no, variables or {})
+
+
+def build_refimage(out_dir, run_no: str, revision_no: int,
+                   variables: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     """出一个环节的定妆照产物。
 
     只出正面（FRONT）：一张 3 积分，三视图要 9 积分/人，先不做。
@@ -267,6 +275,103 @@ def build(out_dir, run_no: str, revision_no: int,
         "revisionNo": revision_no,
         "styleNote": style,
         "characters": out,
+        "provider": "dreamina-canvas",
+        "model": cfg["model"],
+        "canvasId": canvas_id,
+        "estimatedCredits": spent,
+    }
+
+
+SIZE_CN = {
+    "EXTREME CLOSE UP": "大特写", "CLOSE UP": "近景", "MEDIUM CLOSE UP": "中近景",
+    "MEDIUM": "中景", "MEDIUM FULL": "中全景", "FULL": "全景",
+    "WIDE": "大全景", "EXTREME WIDE": "极远景", "OVER SHOULDER": "过肩",
+}
+MOVE_CN = {
+    "固定": "机位固定不动", "推": "镜头缓慢推近", "拉": "镜头缓慢拉远",
+    "摇": "镜头横摇", "移": "镜头横移", "跟": "镜头跟随主体",
+    "升": "镜头升起", "降": "镜头下降", "环绕": "镜头环绕主体",
+    "手持": "手持轻微晃动", "变焦": "变焦推近", "甩": "快速甩镜",
+}
+
+
+def _firstframe_prompt(shot: Dict[str, Any], scene: str,
+                      cast: List[Dict[str, Any]], style: str) -> str:
+    """镜头首帧图：只画这一镜开始那一瞬间的静止画面。"""
+    size = SIZE_CN.get(str(shot.get("size") or ""), "中景")
+    move = MOVE_CN.get(str(shot.get("cameraMove") or "固定"), "机位固定不动")
+    action = _clip(shot.get("action"), 80) or "人物在画面内站定"
+    people = "；".join(f"{_clip(c.get('name'), 12)}（{_clip(c.get('look'), 60)}）"
+                      for c in cast[:2]) if cast else ""
+    scene_text = f"场景：{scene}。" if scene else ""
+
+    return (f"{style}。竖屏构图，{size}。{scene_text}"
+            + (f"出场人物：{people}。" if people else "")
+            + f"拍到动作刚开始的那一瞬：{action}。"
+            "人物面朝或侧对镜头，脸部清晰可见。画面里只有这一刻，没有人说话。")
+
+
+def build_firstframe(out_dir, run_no: str, revision_no: int,
+                     variables: Dict[str, str]) -> Dict[str, Any]:
+    """镜头首帧图：按分镜逐镜出一张静帧，供出片时对位。"""
+    cfg = _cfg()
+    out_root = Path(out_dir)
+    upstream = variables.get("upstreamRunNo", "")
+
+    storyboard = _take(out_root, run_no, upstream, "board.storyboard") or {}
+    shots = storyboard.get("shots") or []
+    if not shots:
+        raise MissingUpstream("没有分镜稿（board.storyboard），首帧图没有输入")
+
+    chars = (_take(out_root, run_no, upstream, "story.characters") or {}).get("characters") or []
+    world = _take(out_root, run_no, upstream, "story.world") or {}
+    scenes = world.get("scenes") or world.get("locations") or []
+    scene_of = {str(s.get("anchor")): _clip(s.get("name") or s.get("desc"), 40) for s in scenes}
+
+    style = variables.get("styleNote") or DEFAULT_STYLE
+    canvas_id = _canvas_id()
+    picked = shots[: max(1, cfg["max_chars"])]
+
+    frames: List[Dict[str, Any]] = []
+    spent = 0
+    for shot in picked:
+        no = int(shot.get("no") or 0)
+        prompt = _firstframe_prompt(shot, scene_of.get(str(shot.get("anchor")), ""), chars, style)
+
+        rel = f"boards/firstframe/S{no:02d}.png"
+        path = out_root / run_no / rel
+        side = path.with_suffix(".json")
+
+        if path.exists() and path.stat().st_size > 0 and side.exists():
+            rid = (json.loads(side.read_text(encoding="utf-8")) or {}).get("resourceId", "")
+            reused = True
+        else:
+            rid = _render_one(cfg, canvas_id, prompt, f"S{no:02d} 首帧", path)
+            spent += 3
+            reused = False
+            try:
+                side.parent.mkdir(parents=True, exist_ok=True)
+                side.write_text(json.dumps({
+                    "resourceId": rid, "shotNo": no, "model": cfg["model"],
+                    "canvasId": canvas_id, "prompt": prompt,
+                }, ensure_ascii=False, indent=2), encoding="utf-8")
+            except Exception:
+                pass
+
+        frames.append({
+            "shotNo": no,
+            "url": f"/artifacts/{run_no}/{rel}",
+            "size": shot.get("size"),
+            "cameraMove": shot.get("cameraMove"),
+            "action": _clip(shot.get("action"), 80),
+            "resourceId": rid,
+            "reused": reused,
+        })
+
+    return {
+        "episodeNo": int(variables.get("episodeNo") or 1),
+        "styleNote": style,
+        "frames": frames,
         "provider": "dreamina-canvas",
         "model": cfg["model"],
         "canvasId": canvas_id,

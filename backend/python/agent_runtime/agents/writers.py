@@ -24,6 +24,11 @@ from agents.deterministic import build as build_deterministic
 from agents.imagegen import STEPS as IMAGE_STEPS
 from agents.imagegen import build as build_images
 from agents.imagegen import enabled as images_enabled
+from agents.videogen import STEPS as VIDEO_STEPS
+from agents.videogen import build as build_videos
+from agents.videogen import enabled as videos_enabled
+from agents.editor import STEPS as EDIT_STEPS
+from agents.editor import build as build_edit
 from agents.stage_agent import ContractViolation, PromptLibrary, StageAgent
 from judges.rules import _clauses
 from providers.llm import LlmError, LlmProvider
@@ -159,7 +164,7 @@ class MockWriter:
         # 出图环节：走真 provider（即梦 CLI）。开关没打开就完全不碰网络，落到下面的占位。
         # 失败时直接抛错让环节 FAILED：出图花钱，静默降级会让人以为图已经出了。
         if task_type in IMAGE_STEPS and images_enabled():
-            payload = build_images(self.out_dir, run_no, revision_no, variables)
+            payload = build_images(task_type, self.out_dir, run_no, revision_no, variables)
             payload["_meta"] = {
                 "stage": stage,
                 "stepKey": task_type,
@@ -171,6 +176,29 @@ class MockWriter:
                 "provider": payload.get("provider"),
                 "model": payload.get("model"),
                 "estimatedCredits": payload.get("estimatedCredits"),
+            }
+            return payload
+
+        # 出片环节：同上，开关没开就落到占位，绝不因为忘关开关就烧钱
+        if task_type in VIDEO_STEPS and videos_enabled():
+            payload = build_videos(task_type, self.out_dir, run_no, revision_no, variables)
+            payload["_meta"] = {
+                "stage": stage, "stepKey": task_type, "revisionNo": revision_no,
+                "engine": "dreamina-canvas", "rulesApplied": 0,
+                "humanComment": human_comment or "", "llmModel": "none",
+                "provider": payload.get("provider"), "model": payload.get("model"),
+                "estimatedCredits": payload.get("estimatedCredits"),
+            }
+            return payload
+
+        # 合成环节：本地 ffmpeg，不花钱，所以没有开关，有片段就合
+        if task_type in EDIT_STEPS:
+            payload = build_edit(task_type, self.out_dir, run_no, revision_no, variables)
+            payload["_meta"] = {
+                "stage": stage, "stepKey": task_type, "revisionNo": revision_no,
+                "engine": "ffmpeg-local", "rulesApplied": 0,
+                "humanComment": human_comment or "", "llmModel": "none",
+                "estimatedCredits": 0,
             }
             return payload
 

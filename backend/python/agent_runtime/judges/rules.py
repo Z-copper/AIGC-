@@ -274,6 +274,83 @@ def rule_props_present(payload: dict) -> JudgeResult:
     return JudgeResult("props.present", bool(items), "" if items else "道具账本为空")
 
 
+# ---- 出图 / 出片 / 后期：这三类环节的判据只管「是不是真东西」 ----
+# mock:// 允许通过（离线回归要跑得通），但要能一眼看出它是占位。
+
+def _artifact_url_ok(url) -> bool:
+    s = str(url or "")
+    return s.startswith("/artifacts/") or s.startswith("mock://")
+
+
+def rule_refimage_real(payload: dict) -> JudgeResult:
+    chars = payload.get("characters") or []
+    if not chars:
+        return JudgeResult("refimage.characters", False, "定妆图没有角色")
+    bad = [c.get("anchor") or "?" for c in chars
+           if not _artifact_url_ok((c.get("views") or {}).get("FRONT"))]
+    return JudgeResult("refimage.views", not bad,
+                       "" if not bad else f"缺少正面图：{bad[:3]}")
+
+
+def rule_firstframe_present(payload: dict) -> JudgeResult:
+    frames = payload.get("frames") or []
+    if not frames:
+        return JudgeResult("firstframe.present", False, "首帧图为空")
+    bad = [f.get("shotNo") for f in frames if not _artifact_url_ok(f.get("url"))]
+    return JudgeResult("firstframe.urls", not bad,
+                       "" if not bad else f"镜号 {bad[:5]} 的图地址不合法")
+
+
+def rule_clips_present(payload: dict) -> JudgeResult:
+    clips = payload.get("clips") or []
+    if not clips:
+        return JudgeResult("clips.present", False, "没有出片片段")
+    bad_url = [c.get("shotNo") for c in clips if not _artifact_url_ok(c.get("url"))]
+    if bad_url:
+        return JudgeResult("clips.urls", False, f"镜号 {bad_url[:5]} 的片段地址不合法")
+    bad_sec = [c.get("shotNo") for c in clips
+               if float(c.get("durationSec") or 0) not in (5.0, 10.0)]
+    return JudgeResult("clips.duration", not bad_sec,
+                       "" if not bad_sec else f"镜号 {bad_sec[:5]} 不在 5/10 秒档")
+
+
+def rule_voiceover_honest(payload: dict) -> JudgeResult:
+    """配音清单可以有 0 条（全片没台词），但必须如实标注 TTS 未接入。"""
+    if "voiceoverItems" not in payload:
+        return JudgeResult("audio.items", False, "没有配音清单字段")
+    if payload.get("tts") == "not-wired" and payload.get("note"):
+        return JudgeResult("audio.status", True, "", severity="WARN")
+    pending = [i for i in (payload.get("voiceoverItems") or []) if i.get("status") != "待配音"]
+    return JudgeResult("audio.status", not pending,
+                       "" if not pending else "有配音项状态不明确")
+
+
+def rule_identity_honest(payload: dict) -> JudgeResult:
+    """没有比对能力时可以不过，但不能编一份「已核对一致」。"""
+    if not payload.get("identityCheck"):
+        return JudgeResult("identity.declared", False, "没有声明是否接入比对能力")
+    if payload.get("identityCheck") == "not-wired" and payload.get("drifted"):
+        return JudgeResult("identity.no_fake", False, "未接入比对却给出了漂移清单")
+    missing = payload.get("missing") or []
+    return JudgeResult("identity.files", not missing,
+                       "" if not missing else f"缺文件：{missing[:5]}")
+
+
+def rule_samplecheck_present(payload: dict) -> JudgeResult:
+    items = payload.get("items") or []
+    return JudgeResult("samplecheck.items", bool(items),
+                       "" if items else "样片检查没有条目")
+
+
+def rule_compose_ok(payload: dict) -> JudgeResult:
+    if int(payload.get("clipCount") or 0) <= 0:
+        return JudgeResult("compose.clips", False, "合成没有输入片段")
+    if not _artifact_url_ok(payload.get("url")):
+        return JudgeResult("compose.url", False, "成片地址不合法")
+    sec = float(payload.get("durationSec") or 0)
+    return JudgeResult("compose.duration", sec > 0, "" if sec > 0 else "成片时长读不出来")
+
+
 def rule_estimate_nonzero(payload: dict) -> JudgeResult:
     """预估价为 0 说明价格表没读到或上游镜头数据是空的——这是硬故障。"""
     total = int(payload.get("totalCredits") or 0)
@@ -320,6 +397,18 @@ RULES_BY_STEP: Dict[str, List[Callable[[dict], JudgeResult]]] = {
     "media.estimate": [rule_estimate_nonzero],
     "media.reserve": [rule_reserve_within_budget],
     "media.reconcile": [],
+
+    # 出图 / 出片 / 后期：不挂号就会掉进阶段兜底，拿分镜规则去判视频产物
+    "board.refimage": [rule_refimage_real],
+    "board.firstframe": [rule_firstframe_present],
+    "media.sample": [rule_clips_present],
+    "media.render": [rule_clips_present],
+    "media.redo": [rule_clips_present],
+    "media.audio": [rule_voiceover_honest],
+    "media.sample-check": [rule_samplecheck_present],
+    "media.identity": [rule_identity_honest],
+    "media.edit": [rule_compose_ok],
+    "media.final": [rule_compose_ok],
 }
 
 # 兜底：未登记环节按阶段走。保留是为了 media 等非文本环节还能被检查。
