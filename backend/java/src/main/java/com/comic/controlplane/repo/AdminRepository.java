@@ -103,6 +103,54 @@ public class AdminRepository {
                 """, AUDIT_MAPPER, limit);
     }
 
+    // ---------- 评测集 ----------
+
+    /**
+     * 每个套件的用例数与分层/极性分布。
+     *
+     * 用例的 DEV/HOLDOUT 是同步脚本按 case_code 哈希稳定分的，这里只做聚合读。
+     * 页面要的是「20 套 254 条、DEV 203 / HOLDOUT 51」这种能对上账的数字，
+     * 不是一堆明细——明细在 eval_case 表里，要看再查。
+     */
+    public record EvalSuiteRow(String suiteCode, String agentName, int caseCount,
+                               int dev, int holdout, int pos, int neg) {
+    }
+
+    public List<EvalSuiteRow> evalSuites() {
+        return jdbc.query("""
+                SELECT s.suite_code, s.agent_name, s.case_count,
+                       COALESCE(SUM(CASE WHEN c.split = 'DEV' THEN 1 ELSE 0 END), 0) AS dev,
+                       COALESCE(SUM(CASE WHEN c.split = 'HOLDOUT' THEN 1 ELSE 0 END), 0) AS holdout,
+                       COALESCE(SUM(CASE WHEN c.polarity = 'POS' THEN 1 ELSE 0 END), 0) AS pos,
+                       COALESCE(SUM(CASE WHEN c.polarity = 'NEG' THEN 1 ELSE 0 END), 0) AS neg
+                  FROM eval_suite s
+                  LEFT JOIN eval_case c ON c.suite_id = s.id AND c.is_deleted = 0
+                 WHERE s.is_deleted = 0
+                 GROUP BY s.id
+                 ORDER BY s.suite_code
+                """,
+                (rs, i) -> new EvalSuiteRow(rs.getString("suite_code"), rs.getString("agent_name"),
+                        rs.getInt("case_count"), rs.getInt("dev"), rs.getInt("holdout"),
+                        rs.getInt("pos"), rs.getInt("neg")));
+    }
+
+    public record EvalRunRow(String split, String model, Double passRate, String createTime) {
+    }
+
+    /** 最近一次评测运行。没跑过就是空——页面要显示「还没跑过」，不能编一个通过率。 */
+    public List<EvalRunRow> evalRuns(int limit) {
+        return jdbc.query("""
+                SELECT split, model, pass_rate, create_time
+                  FROM eval_run
+                 WHERE is_deleted = 0
+                 ORDER BY id DESC
+                 LIMIT ?
+                """,
+                (rs, i) -> new EvalRunRow(rs.getString("split"), rs.getString("model"),
+                        (Double) rs.getObject("pass_rate"), rs.getString("create_time")),
+                limit);
+    }
+
     public record StepFault(String stepKey, String state, int revisionNo, boolean gate) {
     }
 

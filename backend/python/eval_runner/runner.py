@@ -6,8 +6,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import sqlite3
 import sys
+from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List
@@ -17,11 +20,13 @@ sys.path.insert(0, str(PY_ROOT / "agent_runtime"))
 
 from agents.writers import canonical_fp  # noqa: E402,F401  供用例自定义判分时复用
 from assembler.assembler import Assembler  # noqa: E402
+from eval_runner.layers import split_of, suite_of  # noqa: E402
 from graph.subgraph import run_task, to_result_envelope  # noqa: E402
 from judges.rules import run_all  # noqa: E402
 from providers.llm import LlmProvider  # noqa: E402
 
 CASES = Path(__file__).resolve().parent / "cases.json"
+DB = Path(__file__).resolve().parents[3] / "db" / "app.db"
 
 
 @dataclass
@@ -94,8 +99,11 @@ def _run_rule_case(case: Dict[str, Any]) -> CaseOutcome:
                        "通过" if hit.passed else f"不通过({hit.severity})", detail)
 
 
-def run_suite(cases: List[Dict[str, Any]] | None = None, out_dir: Path | None = None) -> Dict[str, Any]:
+def run_suite(cases: List[Dict[str, Any]] | None = None, out_dir: Path | None = None,
+              split: str = "ALL", persist: bool = False) -> Dict[str, Any]:
     cases = cases if cases is not None else load_cases()
+    if split != "ALL":
+        cases = [c for c in cases if split_of(c["id"]) == split]
     out_dir = out_dir or Path(__file__).resolve().parents[3] / ".artifacts" / "eval"
     assembler, llm = Assembler(), LlmProvider()
     outcomes = []
@@ -105,16 +113,79 @@ def run_suite(cases: List[Dict[str, Any]] | None = None, out_dir: Path | None = 
         else:
             outcomes.append(_run_task_case(c, assembler, llm, out_dir))
     passed = sum(1 for o in outcomes if o.passed)
-    return {
+    report = {
+        "split": split,
         "total": len(outcomes),
         "passed": passed,
         "failed": len(outcomes) - passed,
         "gate": "PASS" if passed == len(outcomes) else "BLOCK",   # 回归门：全绿才放行
         "cases": [o.as_dict() for o in outcomes],
     }
+    if persist:
+        _persist(cases, outcomes, split, llm)
+    return report
+
+
+def _persist(cases: List[Dict[str, Any]], outcomes: List[CaseOutcome],
+             split: str, llm: LlmProvider) -> None:
+    """把这次运行按套件写进 eval_run / eval_result。
+
+    页面上的通过率必须是真跑出来的——没有这一步，「评测中心」就只能显示
+    「还没跑过」或者编一个数字，后者比空页面更糟。
+    """
+    model = llm.model_for("generate") if getattr(llm, "real", False) else "mock"
+    groups: Dict[str, List[tuple[Dict[str, Any], CaseOutcome]]] = defaultdict(list)
+    for c, o in zip(cases, outcomes):
+        groups[suite_of(c)[0]].append((c, o))
+
+    conn = sqlite3.connect(DB, timeout=10)
+    try:
+        cur = conn.cursor()
+        runs = results = 0
+        for suite_code, items in groups.items():
+            row = cur.execute("SELECT id FROM eval_suite WHERE suite_code=? AND version=1",
+                              (suite_code,)).fetchone()
+            if not row:
+                continue  # 套件还没落库：先跑 scripts/sync_eval_cases.py
+            suite_id = row[0]
+            passed = sum(1 for _, o in items if o.passed)
+            rate = passed / len(items) if items else 0.0
+            # 指纹取「这批用例 id + 分层」，用来区分「评测集变了」和「模型变了」
+            fp = hashlib.sha1(json.dumps([c["id"] for c, _ in items], sort_keys=True)
+                              .encode("utf-8")).hexdigest()[:16]
+            cur.execute(
+                "INSERT INTO eval_run(suite_id, split, prompt_fp, model, pass_rate) VALUES(?,?,?,?,?)",
+                (suite_id, split, fp, model, rate),
+            )
+            run_id = cur.lastrowid
+            runs += 1
+            for c, o in items:
+                crow = cur.execute("SELECT id FROM eval_case WHERE suite_id=? AND case_code=?",
+                                   (suite_id, c["id"])).fetchone()
+                if not crow:
+                    continue
+                cur.execute(
+                    "INSERT INTO eval_result(eval_run_id, case_id, mech_verdict, judge_score,"
+                    " raw_output, passed) VALUES(?,?,?,?,?,?)"
+                    " ON CONFLICT(eval_run_id, case_id) DO NOTHING",
+                    (run_id, crow[0], "PASS" if o.passed else "FAIL", None,
+                     json.dumps(o.as_dict(), ensure_ascii=False), 1 if o.passed else 0),
+                )
+                results += 1
+        conn.commit()
+    finally:
+        conn.close()
+    print(f"[persist] 写入 {runs} 条运行记录 / {results} 条用例结果（model={model}）", file=sys.stderr)
 
 
 if __name__ == "__main__":
-    report = run_suite()
-    print(json.dumps(report, ensure_ascii=False, indent=2))
+    args = [a for a in sys.argv[1:] if not a.startswith("-")]
+    split = args[0].upper() if args else "ALL"
+    report = run_suite(split=split, persist=True)
+    # 254 条逐条打印没人看，只给摘要 + 失败项
+    summary = {k: report[k] for k in ("split", "total", "passed", "failed", "gate")}
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    for c in report["cases"]:
+        if not c["passed"]:
+            print(f"  挂：{c['caseId']} 期望 {c['expected']} 实际 {c['actual']} {c['detail'][:60]}")
     raise SystemExit(0 if report["gate"] == "PASS" else 1)

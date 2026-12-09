@@ -382,6 +382,53 @@ class BoardProps(_Base):
     props: List[PropState] = Field(min_length=1, max_length=30)
 
 
+# ======================= MEDIA 三个账务环节 =======================
+# 同样是算出来的。单价与 media_gateway 的 PRICE_TABLE 同口径：
+# 图 2/镜、视频 8/秒、音频 1/秒、剪辑 1/镜。改价要两处一起改。
+
+class CostLine(_Base):
+    channel: Literal["IMAGE", "VIDEO", "AUDIO", "EDIT"]
+    label: str = Field(min_length=2, max_length=20)
+    units: float = Field(ge=0, description="计费单位数：镜数或秒数")
+    unitLabel: Literal["镜", "秒"]
+    unitCredit: int = Field(ge=0, description="单价，积分")
+    subtotal: int = Field(ge=0)
+
+
+class MediaEstimate(_Base):
+    """media.estimate 费用预估（GATE）：这一集要花多少，让用户先看清再确认"""
+
+    episodeNo: int = Field(ge=1, le=40)
+    shotCount: int = Field(ge=1, le=99)
+    totalSeconds: float = Field(ge=0)
+    lines: List[CostLine] = Field(min_length=1, max_length=6)
+    totalCredits: int = Field(ge=0)
+    note: str = Field(default="", max_length=120)
+
+
+class MediaReserve(_Base):
+    """media.reserve 预算预占：预占多少、上限多少、够不够
+
+    remaining 允许为负：负数就是还缺多少积分，这是要显示给用户看的结论，
+    不是非法值——把它设成 ge=0 会让「预算不够」这一正常情形直接校验失败。
+    """
+
+    reserved: int = Field(ge=0)
+    limit: int = Field(ge=0)
+    remaining: int = Field(description="预算减预占；负数表示还缺多少")
+    ok: bool
+
+
+class MediaReconcile(_Base):
+    """media.reconcile 实扣与预估对账"""
+
+    estimateCredits: int = Field(ge=0)
+    budgetCredits: int = Field(ge=0)
+    diffCredits: int = Field(description="预估减预算，正数表示超预算")
+    overBudget: bool
+    note: str = Field(default="", max_length=120)
+
+
 # ======================= 注册表 =======================
 
 CONTRACTS: dict[str, Type[BaseModel]] = {
@@ -413,6 +460,9 @@ DETERMINISTIC_CONTRACTS: dict[str, Type[BaseModel]] = {
     "board.timing": BoardTiming,
     "board.judge": BoardJudge,
     "board.props": BoardProps,
+    "media.estimate": MediaEstimate,
+    "media.reserve": MediaReserve,
+    "media.reconcile": MediaReconcile,
 }
 
 

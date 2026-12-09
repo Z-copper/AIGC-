@@ -98,7 +98,8 @@ public class AdminController {
                                 int targetCount, Map<String, Integer> byScope) {
     }
 
-    /** 质量规矩：读 judge_rule 表，目标是文档里的 138 条。 */
+    /** 质量规矩：读 judge_rule 表。目标是原资料的 138 条；本项目自补的确定性环节判据会让总数超出，
+     *  这时目标跟着抬到实际条数，页面不会显示「差 -7 条」这种负数。 */
     @GetMapping("/judge-rules")
     public ApiResponse judgeRules() {
         List<AdminRepository.JudgeRule> rules = repo.judgeRules();
@@ -106,7 +107,7 @@ public class AdminController {
         for (AdminRepository.JudgeRule r : rules) {
             byScope.merge(r.scope(), 1, Integer::sum);
         }
-        return ApiResponse.ok(new JudgeRuleData(rules, rules.size(), 138, byScope));
+        return ApiResponse.ok(new JudgeRuleData(rules, rules.size(), Math.max(138, rules.size()), byScope));
     }
 
     public record ReconcileData(List<AdminRepository.ReconcileRow> records, int count,
@@ -137,5 +138,30 @@ public class AdminController {
     @GetMapping("/audit/{runNo}")
     public ApiResponse auditDetail(@PathVariable String runNo) {
         return ApiResponse.ok(new AuditDetail(runNo, repo.faultsOf(runNo)));
+    }
+
+    // ---------- 评测集 ----------
+
+    public record EvalData(List<AdminRepository.EvalSuiteRow> suites,
+                           int totalCases, int dev, int holdout, int pos, int neg,
+                           List<AdminRepository.EvalRunRow> runs) {
+    }
+
+    /**
+     * 评测中心：套件、用例分层、最近几次运行。
+     *
+     * 以前这一页是写死的常量（前端 CASES 数组 + 后端没有接口），
+     * 文档写着「评测中心读 eval_run」但实际什么都没有。
+     * 现在数据来自 eval_suite / eval_case / eval_run 三张表。
+     */
+    @GetMapping("/evals")
+    public ApiResponse evals() {
+        List<AdminRepository.EvalSuiteRow> suites = repo.evalSuites();
+        int total = suites.stream().mapToInt(AdminRepository.EvalSuiteRow::caseCount).sum();
+        int dev = suites.stream().mapToInt(AdminRepository.EvalSuiteRow::dev).sum();
+        int holdout = suites.stream().mapToInt(AdminRepository.EvalSuiteRow::holdout).sum();
+        int pos = suites.stream().mapToInt(AdminRepository.EvalSuiteRow::pos).sum();
+        int neg = suites.stream().mapToInt(AdminRepository.EvalSuiteRow::neg).sum();
+        return ApiResponse.ok(new EvalData(suites, total, dev, holdout, pos, neg, repo.evalRuns(10)));
     }
 }

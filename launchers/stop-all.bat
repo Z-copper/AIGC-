@@ -1,9 +1,10 @@
 @echo off
 REM ============================================================
-REM  AIGC Comic Pipeline - stop all three services
-REM  Kills whatever is listening on 8002 / 8080 / 5173.
+REM  AIGC Comic Pipeline - stop all services
+REM  Kills whatever is listening on 8001 / 8002 / 8080 / 5173.
 REM ============================================================
-echo Stopping services on 8002 / 8080 / 5173 ...
+echo Stopping services on 8001 / 8002 / 8080 / 5173 ...
+call :killport 8001 media-gateway
 call :killport 8002 agent-runtime
 call :killport 8080 control-plane
 call :killport 5173 frontend

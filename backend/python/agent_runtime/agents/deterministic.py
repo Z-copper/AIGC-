@@ -29,7 +29,13 @@ STEPS = {
     "board.timing",
     "board.judge",
     "board.props",
+    "media.estimate",
+    "media.reserve",
+    "media.reconcile",
 }
+
+# 单价与 media_gateway 的 PRICE_TABLE 同口径；改价要两处一起改，否则预估和账单会打架
+PRICE = {"IMAGE": 2, "VIDEO": 8, "AUDIO": 1, "EDIT": 1}
 
 _ANCHOR_RE = re.compile(r"@(CHR|SCN|PRP)-\d{2}")
 _REV_RE = re.compile(r"\.r(\d+)\.json$")
@@ -244,12 +250,115 @@ def board_props(out_dir: Path, run_no: str, upstream: str, variables: Dict[str, 
     return {"props": out[:30]}
 
 
+# ------------------------------------------------------------------ 媒体账务
+
+
+def _upstream_shots(out_dir: Path, run_no: str, upstream: str) -> tuple[int, float, int]:
+    """(镜数, 总秒数, 角色数)。优先用时长排布，没有就从分镜稿算。"""
+    timing = _take(out_dir, run_no, upstream, "board.timing")
+    storyboard = _take(out_dir, run_no, upstream, "board.storyboard")
+    shots = (storyboard or {}).get("shots", [])
+
+    if timing and timing.get("shotCount"):
+        shot_count = int(timing["shotCount"])
+        total_sec = float(timing.get("totalSec") or 0)
+    elif shots:
+        shot_count = len(shots)
+        total_sec = sum(float(s.get("durationSec") or 0) for s in shots)
+    else:
+        raise MissingUpstream(
+            "找不到上游分镜数据（时长排布或分镜稿），算不出这一集的成本。"
+            "先把「分镜资产」阶段跑到分镜稿通过"
+        )
+
+    assets = _take(out_dir, run_no, upstream, "board.assets") or {}
+    chars = [a for a in assets.get("assets", []) if a.get("kind") == "角色"]
+    if not chars:
+        raw = _take(out_dir, run_no, upstream, "story.characters") or {}
+        chars = raw.get("characters", [])
+    return shot_count, round(total_sec, 1), len(chars)
+
+
+def media_estimate(out_dir: Path, run_no: str, upstream: str, variables: Dict[str, str]) -> Dict[str, Any]:
+    """按镜数/秒数 × 单价算出这一集的成本，逐项列清，便于用户判断贵在哪。"""
+    shot_count, total_sec, char_count = _upstream_shots(out_dir, run_no, upstream)
+
+    frames = shot_count + char_count * 3      # 每镜一张首帧 + 每个角色正侧背三视图
+    lines = [
+        {"channel": "IMAGE", "label": "首帧与三视图", "units": float(frames), "unitLabel": "镜",
+         "unitCredit": PRICE["IMAGE"], "subtotal": int(frames * PRICE["IMAGE"])},
+        {"channel": "VIDEO", "label": "镜头出片", "units": total_sec, "unitLabel": "秒",
+         "unitCredit": PRICE["VIDEO"], "subtotal": int(round(total_sec * PRICE["VIDEO"]))},
+        {"channel": "AUDIO", "label": "配音与字幕", "units": total_sec, "unitLabel": "秒",
+         "unitCredit": PRICE["AUDIO"], "subtotal": int(round(total_sec * PRICE["AUDIO"]))},
+        {"channel": "EDIT", "label": "剪辑合成", "units": float(shot_count), "unitLabel": "镜",
+         "unitCredit": PRICE["EDIT"], "subtotal": int(shot_count * PRICE["EDIT"])},
+    ]
+    total = sum(line["subtotal"] for line in lines)
+    try:
+        episode_no = int(variables.get("episodeCount") or 1)
+    except (TypeError, ValueError):
+        episode_no = 1
+    return {
+        "episodeNo": 1,
+        "shotCount": shot_count,
+        "totalSeconds": total_sec,
+        "lines": lines,
+        "totalCredits": total,
+        "note": f"{shot_count} 镜 / {total_sec:g} 秒 / {char_count} 个角色；单价取网关价格表",
+    }
+
+
+def _budget_of(variables: Dict[str, str]) -> int:
+    try:
+        return max(0, int(variables.get("budgetPerEpisode") or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def media_reserve(out_dir: Path, run_no: str, upstream: str, variables: Dict[str, str]) -> Dict[str, Any]:
+    """预估多少就预占多少；预算不够要明说，不能默默往下跑。"""
+    estimate = _latest(out_dir, run_no, "media.estimate")
+    if not estimate:
+        raise MissingUpstream("费用预估还没出，没法预占预算")
+    reserved = int(estimate.get("totalCredits") or 0)
+    limit = _budget_of(variables)
+    remaining = limit - reserved
+    return {"reserved": reserved, "limit": limit, "remaining": remaining, "ok": remaining >= 0}
+
+
+def media_reconcile(out_dir: Path, run_no: str, upstream: str, variables: Dict[str, str]) -> Dict[str, Any]:
+    """预估与实际预算对账。
+
+    注意：这里比的是「预估价 vs 单集预算」，不是「预估 vs 平台实扣」——
+    实扣明细在控制面的 budget_token 账上，agent 侧读不到数据库。
+    真正的逐镜实扣对账在「对账中心」页（读的是控制面账单）。
+    """
+    estimate = _latest(out_dir, run_no, "media.estimate")
+    if not estimate:
+        raise MissingUpstream("没有费用预估，无法对账")
+    est = int(estimate.get("totalCredits") or 0)
+    budget = _budget_of(variables)
+    diff = est - budget
+    if budget == 0:
+        note = "项目没设单集预算，只报预估价"
+    elif diff > 0:
+        note = f"预估比单集预算高 {diff} 积分，出片前需要调高预算或减镜头"
+    else:
+        note = f"预估在单集预算内，余 {-diff} 积分"
+    return {"estimateCredits": est, "budgetCredits": budget, "diffCredits": diff,
+            "overBudget": diff > 0, "note": note}
+
+
 _BUILDERS = {
     "board.assets": board_assets,
     "board.anchor-check": board_anchor_check,
     "board.timing": board_timing,
     "board.judge": board_judge,
     "board.props": board_props,
+    "media.estimate": media_estimate,
+    "media.reserve": media_reserve,
+    "media.reconcile": media_reconcile,
 }
 
 

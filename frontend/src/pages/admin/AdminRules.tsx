@@ -17,6 +17,8 @@ const SCOPE_LABEL: Record<string, string> = {
   EPISODE: '分集',
   MARKET: '市场',
   MEDIA: '媒体',
+  STORY: '故事',
+  GLOBAL: '全局',
 }
 
 export default function AdminRules() {

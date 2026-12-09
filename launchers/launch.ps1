@@ -1,7 +1,10 @@
 # ============================================================
 #  AIGC Comic Pipeline - launcher (called by start-all.bat)
-#  Starts the three services in their own windows, then waits
+#  Starts the four services in their own windows, then waits
 #  until each HTTP endpoint answers before reporting status.
+#
+#  media-gateway (8001) 放在第一个起：控制面派发媒体环节前要问它报价，
+#  它不在就会「调 media-gateway 失败」，整个媒体阶段起不来。
 # ============================================================
 $ErrorActionPreference = 'Continue'
 $here = $PSScriptRoot
@@ -15,18 +18,23 @@ if (-not (Test-Path $jar)) {
     Pop-Location
 }
 
-Write-Host '[1/3] agent-runtime  :8002'
+Write-Host '[1/4] media-gateway  :8001'
+Start-Process -FilePath (Join-Path $here 'svc-gateway.bat') -WindowStyle Minimized
+Start-Sleep -Seconds 4
+
+Write-Host '[2/4] agent-runtime  :8002'
 Start-Process -FilePath (Join-Path $here 'svc-agent.bat') -WindowStyle Minimized
 Start-Sleep -Seconds 4
 
-Write-Host '[2/3] control-plane  :8080'
+Write-Host '[3/4] control-plane  :8080'
 Start-Process -FilePath (Join-Path $here 'svc-control.bat') -WindowStyle Minimized
 Start-Sleep -Seconds 2
 
-Write-Host '[3/3] frontend       :5173'
+Write-Host '[4/4] frontend       :5173'
 Start-Process -FilePath (Join-Path $here 'svc-frontend.bat') -WindowStyle Minimized
 
 $targets = @(
+    @{ Name = 'media-gateway'; Url = 'http://localhost:8001/health' },
     @{ Name = 'agent-runtime'; Url = 'http://localhost:8002/health' },
     @{ Name = 'control-plane'; Url = 'http://localhost:8080/api/projects' },
     @{ Name = 'frontend';      Url = 'http://localhost:5173/' }

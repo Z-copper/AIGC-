@@ -273,6 +273,25 @@ def rule_props_present(payload: dict) -> JudgeResult:
     items = payload.get("props") or []
     return JudgeResult("props.present", bool(items), "" if items else "道具账本为空")
 
+
+def rule_estimate_nonzero(payload: dict) -> JudgeResult:
+    """预估价为 0 说明价格表没读到或上游镜头数据是空的——这是硬故障。"""
+    total = int(payload.get("totalCredits") or 0)
+    return JudgeResult("estimate.nonzero", total > 0,
+                       "" if total > 0 else "预估价为 0，检查价格表与上游镜头数据")
+
+
+def rule_reserve_within_budget(payload: dict) -> JudgeResult:
+    """预算不足是「用户该做决定」的事，不是产物的错：用 WARN 提醒，不当打回理由。
+
+    这几个环节是算出来的，打回重跑结果一模一样，BLOCK 只会让它转人工。
+    """
+    ok = bool(payload.get("ok"))
+    remaining = int(payload.get("remaining") or 0)
+    return JudgeResult("reserve.within_budget", ok,
+                       "" if ok else f"预算不足：缺 {-remaining} 积分，调高上限后可继续",
+                       severity="WARN")
+
 # 主索引：按 stepKey 精确挂载
 RULES_BY_STEP: Dict[str, List[Callable[[dict], JudgeResult]]] = {
     "market.topic": [],
@@ -297,6 +316,10 @@ RULES_BY_STEP: Dict[str, List[Callable[[dict], JudgeResult]]] = {
     "board.timing": [rule_timing_total],
     "board.judge": [rule_judge_no_fail],
     "board.props": [rule_props_present],
+
+    "media.estimate": [rule_estimate_nonzero],
+    "media.reserve": [rule_reserve_within_budget],
+    "media.reconcile": [],
 }
 
 # 兜底：未登记环节按阶段走。保留是为了 media 等非文本环节还能被检查。

@@ -309,6 +309,35 @@ export type JudgeRuleData = {
   byScope: Record<string, number>
 }
 
+/** 评测套件（一个环节/一个阶段一套） */
+export type EvalSuiteRow = {
+  suiteCode: string
+  agentName: string
+  caseCount: number
+  dev: number
+  holdout: number
+  pos: number
+  neg: number
+}
+
+/** 一次评测运行。没跑过时列表为空，页面显示「还没跑过」，不编通过率 */
+export type EvalRunRow = {
+  split: string
+  model: string
+  passRate: number | null
+  createTime: string
+}
+
+export type EvalData = {
+  suites: EvalSuiteRow[]
+  totalCases: number
+  dev: number
+  holdout: number
+  pos: number
+  neg: number
+  runs: EvalRunRow[]
+}
+
 export type ReconcileRow = {
   runNo: string
   stage: string
@@ -353,6 +382,7 @@ export const api = {
   workflow: () => request<WorkflowData>('/api/admin/workflow'),
   skillBlocks: () => request<SkillBlockData>('/api/admin/skill-blocks'),
   judgeRules: () => request<JudgeRuleData>('/api/admin/judge-rules'),
+  evals: () => request<EvalData>('/api/admin/evals'),
   reconcile: (limit = 100) => request<ReconcileData>(`/api/admin/reconcile?limit=${limit}`),
   audit: (limit = 50) => request<AuditData>(`/api/admin/audit?limit=${limit}`),
   auditDetail: (runNo: string) => request<AuditDetail>(`/api/admin/audit/${runNo}`),
