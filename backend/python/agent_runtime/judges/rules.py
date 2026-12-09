@@ -344,13 +344,22 @@ def rule_identity_honest(payload: dict) -> JudgeResult:
     if kind == "not-wired" and payload.get("drifted"):
         return JudgeResult("identity.no_fake", False, "未接入比对却给出了漂移清单")
 
-    if kind == "dhash-frame":
+    if kind in ("dhash-frame", "face-region"):
         if payload.get("maxDistance") in (None, ""):
-            return JudgeResult("identity.threshold", False, "dHash 比对没有给出阈值")
+            return JudgeResult("identity.threshold", False, "比对没有给出阈值")
         known = {i.get("shotNo") for i in (payload.get("items") or [])}
         stray = [d for d in (payload.get("drifted") or []) if d not in known]
         if stray:
             return JudgeResult("identity.drift_refs", False, f"漂移镜号不在本批里：{stray[:5]}")
+
+    if kind == "face-region":
+        # 声明了人脸比对，就必须真有一个后端在算；否则等于把 dHash 冒充成人脸识别
+        if not payload.get("backend") or payload.get("backend") == "none":
+            return JudgeResult("identity.backend", False, "声明人脸比对但没有可用后端")
+        # 同一个镜号不能既「没检出人脸」又「判为漂移」，那是自相矛盾
+        both = set(payload.get("faceMissing") or []) & set(payload.get("drifted") or [])
+        if both:
+            return JudgeResult("identity.consistency", False, f"同镜既未检出又判漂移：{sorted(both)[:5]}")
 
     missing = payload.get("missing") or []
     return JudgeResult("identity.files", not missing,
@@ -369,7 +378,21 @@ def rule_compose_ok(payload: dict) -> JudgeResult:
     if not _artifact_url_ok(payload.get("url")):
         return JudgeResult("compose.url", False, "成片地址不合法")
     sec = float(payload.get("durationSec") or 0)
-    return JudgeResult("compose.duration", sec > 0, "" if sec > 0 else "成片时长读不出来")
+    if sec <= 0:
+        return JudgeResult("compose.duration", False, "成片时长读不出来")
+
+    # 字幕：声明了就的确实有东西，不许写个 "soft" 却一条都没有
+    sub = payload.get("subtitles")
+    if sub in ("soft", "burn", "srt-only"):
+        if int(payload.get("subtitleCues") or 0) <= 0:
+            return JudgeResult("compose.subtitles", False,
+                               f"声明字幕方式为 {sub} 但没有任何一条字幕")
+        if not payload.get("subtitlePath"):
+            return JudgeResult("compose.subtitles_path", False, "字幕没有落盘路径")
+        if sub in ("soft", "burn") and payload.get("subtitleError"):
+            return JudgeResult("compose.subtitles_mux", False,
+                               f"字幕封装报错：{str(payload['subtitleError'])[:120]}")
+    return JudgeResult("compose.duration", True)
 
 
 def rule_estimate_nonzero(payload: dict) -> JudgeResult:

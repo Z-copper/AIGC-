@@ -63,9 +63,59 @@ payload 一律返回 `/artifacts/...` 相对地址，控制面 `WebConfig` 直�
 - `media.identity`：必须声明比对方式；`dhash-frame` 必须给阈值，漂移镜号不能凭空出现
 - `board.refimage`：每个角色的 views 必须是真图或显式 mock
 
+## 字幕（`media.edit` / `media.final`，本地 ffmpeg，0 积分）
+
+时间轴怎么来的（这一步是重点，不是「有字幕就行」）：
+
+1. 镜头窗口 = `media.render` 里每个 `durationSec` 累加出的 `[start, end]`；
+2. 台词顺序吃 `media.audio` 的 `voiceoverItems`（剧本顺序，不做语义重排）；
+3. 一条台词优先落在它开始时的镜头窗口内，装不下就顺延到下一个窗口，
+   **宁可截短也不跨镜头**——跨镜头的字幕观众读不到；
+4. 长台词按标点切成 ≤18 字的小句，按字数比例分时间（中文 5 字/秒）。
+5. 真配音存在时（`voiceoverItems` 带 `audioUrl`）读 mp3 真实时长，精度更高。
+
+三种输出模式（`JIMENG_SUBTITLE_MODE`）：
+
+| 值 | 行为 | 适用 |
+|---|---|---|
+| `soft`（缺省） | 作为独立字幕轨封进 mp4（`mov_text`），视频流直接复制 | 后期还要改字幕，不损画质 |
+| `burn` | 用 libass 烧进画面（微软雅黑、白字黑边、底边距 36） | 直接发平台，任何播放器都显示 |
+| `off` | 不生成 | 不需要字幕时 |
+
+产物字段：`subtitles`（soft/burn/srt-only/off/no-lines）、`subtitleCues`、`subtitlePath`、`subtitleSource`（chars-weighted / tts-duration）、`subtitleError`。
+**没有台词时写 `no-lines`，不编空字幕**；封装失败降级为 `srt-only` 并保留错误信息，不让一条已经能播的成片变 FAILED。
+
+## 人脸比对（`media.identity`）
+
+分两档，`identityCheck` 明确区分，绝不混说：
+
+| 档 | 判定方式 | 能回答什么 |
+|---|---|---|
+| `face-region` | Haar 检测人脸框 → 裁 64×64 → HOG（8×8 格 9 方向、2×2 块归一化）→ 余弦距离 | 是不是同一个人（有真实辨识力） |
+| `dhash-frame` | 整幅首帧 9×8 dHash | 画面像不像（换机位同人也会报警） |
+
+检测这一层做了四道过滤，都是实测调出来的：
+
+1. **多参数投票**：4 组 scaleFactor/minNeighbors 各扫一遍，真脸会被反复检出，误检只在宽松组出现（实测同一帧真脸 4 票、远处窗户 3 票）；
+2. **肤色占比 ≥ 0.30**：真脸 0.53、暖光窗户 0.11、积水反光 0.41；
+3. **位置**：脸中心必须在画面上 58% 以内；
+4. **亮度/纹理**：均值 28~215、标准差 ≥ 10。
+
+模型路径的坑：opencv 的 `FileStorage` **打不开含中文的路径**（本项目根目录就叫「AIGC漫剧自动化」），直接传 `cv2.data.haarcascades` 会报 `Can't open file ... in read mode` 然后静默返回空结果。代码里会把 xml 复制到 `%TEMP%\aigc-cv-models\` 再加载。
+
+阈值 `JIMENG_IDENTITY_MAX_DIST`（默认 0.32），实测标定：
+
+| 样本 | 距离 | 结论 |
+|---|---|---|
+| 同一段视频 0s vs 3s（同一人） | 0.18 | 不报警 ✅ |
+| 雨夜女子 vs 仙侠剑修 | 0.52 | 漂移 ✅ |
+| 雨夜女子 vs 双人定妆（黑衣） | 0.60 | 漂移 ✅ |
+
+**边界**：HOG 不是 ArcFace 那类 embedding。浓妆、大角度侧脸、同卵双胞胎仍可能判错；产物 `note` 里写死了这句话，判据也要求声明 backend，不许把 dHash 冒充成人脸识别。
+
 ## 还没做
 
 - 真跑一次全链路（出图 → 首帧 → 出片 → 比对 → 重出 → 合成 → 对账）
-- 人脸识别（当前只有画面级 dHash）
-- 字幕（`media.edit` 目前不带字幕轨，参数已留 `subtitles: none`）
+- 人脸 embedding 档（需要 insightface/onnxruntime + 模型权重，本机 GitHub 与 jsdelivr 均不通）
+
 

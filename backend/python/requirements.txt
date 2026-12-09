@@ -2,3 +2,9 @@ pydantic>=2.7
 langgraph>=0.2
 httpx>=0.27
 pytest>=8.0
+
+# 视觉增强（可选）：装了才有「真·人脸区域比对」；
+# 不装也能跑，media.identity 会自动退回整幅画面 dHash 并在产物里声明。
+# 注意版本搭配：opencv 4.12 要求 numpy<2.3，opencv 4.10 则只认 numpy 1.x（Python 3.13 装不了）。
+numpy>=2.0,<2.3
+opencv-python-headless>=4.12,<5

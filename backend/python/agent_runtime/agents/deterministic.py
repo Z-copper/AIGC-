@@ -26,6 +26,8 @@ import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from agents.facecheck import compare as compare_faces
+
 STEPS = {
     "board.assets",
     "board.anchor-check",
@@ -485,65 +487,118 @@ def _hamming(a: int, b: int) -> int:
 
 def media_identity(out_dir: Path, run_no: str, upstream: str,
                    variables: Dict[str, str]) -> Dict[str, Any]:
-    """逐镜身份校验：结构校验 + 首帧 dHash 距离。
+    """逐镜身份校验：人脸区域比对优先，算不了才退回整幅画面 dHash。
 
-    dHash 只能回答「画面像不像」，回答不了「是不是同一张脸」——后者要人脸库。
-    所以：
-      - 结构（文件在不在、时长对不对）必须过；
-      - 指纹距离给出 drifted 清单，阈值可用 JIMENG_IDENTITY_MAX_DIST 调（默认 16）；
-      - identityCheck 写成 dhash-frame，让人一眼知道这不是人脸识别。
+    两档能力，靠 identityCheck 区分，绝不混说：
+      - face-region：框出人脸再比 HOG 特征（有 opencv 时）。这是真正能回答
+        「是不是同一个人」的一档，实测同人 0.18、异人 0.52~0.60。
+      - dhash-frame：整幅画面感知指纹（没有 opencv 时）。只能说明「画面像不像」，
+        换个机位同一个人也会被判漂移，所以必须如实标注。
     """
     clips = _check_clips(out_dir, run_no, upstream, "media.render")
     if not clips:
         raise MissingUpstream("没有全量出片产物（media.render）")
 
     try:
-        max_dist = int(os.environ.get("JIMENG_IDENTITY_MAX_DIST") or 16)
+        max_dist = float(os.environ.get("JIMENG_IDENTITY_MAX_DIST") or 0.32)
     except ValueError:
-        max_dist = 16
+        max_dist = 0.32
 
-    items: List[Dict[str, Any]] = []
-    base_hash: Optional[int] = None
-    drifted: List[int] = []
-
+    shots: List[tuple] = []
+    exists_map: Dict[int, bool] = {}
     for c in clips:
         no = int(c.get("shotNo") or 0)
         url = str(c.get("url") or "")
         rel = url.split("/artifacts/", 1)[-1] if "/artifacts/" in url else url.lstrip("/")
         path = Path(out_dir) / rel
-        exists = path.exists()
+        exists_map[no] = path.exists()
+        if path.exists():
+            shots.append((no, path))
 
-        digest = _first_frame_dhash(path) if exists else None
+    missing = [no for no, ok in exists_map.items() if not ok]
+
+    face: Optional[Dict[str, Any]] = None
+    face_error = ""
+    if shots:
+        try:
+            face = compare_faces(shots, threshold=max_dist)
+        except Exception as exc:      # 人脸比对失败不该让整环节炸掉
+            face = None
+            face_error = str(exc)[:120]
+
+    if face and face.get("backend") not in (None, "none") and face.get("items"):
+        items = []
+        for row in face["items"]:
+            items.append({
+                "shotNo": row["shotNo"],
+                "exists": True,
+                "plannedSec": next((float(c.get("durationSec") or 0)
+                                    for c in clips if int(c.get("shotNo") or 0) == row["shotNo"]), 0.0),
+                "found": row.get("found"),
+                "box": row.get("box"),
+                "distance": row.get("distance"),
+                "verdict": row.get("verdict"),
+            })
+        for no in missing:
+            items.append({"shotNo": no, "exists": False, "plannedSec": 0.0,
+                          "found": False, "box": None, "distance": None, "verdict": "文件缺失"})
+        items.sort(key=lambda i: i["shotNo"])
+        return {
+            "items": items,
+            "shotCount": len(items),
+            "missing": missing,
+            "drifted": face.get("drifted") or [],
+            "faceMissing": face.get("faceMissing") or [],
+            "identityCheck": "face-region",
+            "backend": face.get("backend"),
+            "baselineShot": face.get("baselineShot"),
+            "maxDistance": max_dist,
+            "avgDistance": face.get("avgDistance"),
+            "note": ("人脸区域比对（HOG 特征余弦距离），不是深度学习人脸识别："
+                     "浓妆、大角度侧脸、双胞胎仍可能判错；阈值用 JIMENG_IDENTITY_MAX_DIST 调"),
+        }
+
+    # ---- 兜底：整幅画面 dHash ----
+    items = []
+    base_hash: Optional[int] = None
+    drifted: List[int] = []
+    for c in clips:
+        no = int(c.get("shotNo") or 0)
+        path = next((p for n, p in shots if n == no), None)
+        digest = _first_frame_dhash(path) if path is not None else None
         if digest is not None and base_hash is None:
             base_hash = digest
         dist = _hamming(base_hash, digest) if (digest is not None and base_hash is not None) else None
-        if dist is not None and dist > max_dist:
+        if dist is not None and dist > int(max_dist * 64):
             drifted.append(no)
-
         items.append({
             "shotNo": no,
-            "exists": exists,
+            "exists": path is not None,
             "plannedSec": float(c.get("durationSec") or 0),
+            "found": False,
+            "box": None,
             "dhash": f"{digest:016x}" if digest is not None else "",
             "distance": dist,
-            "verdict": ("文件缺失" if not exists
+            "verdict": ("文件缺失" if path is None
                         else ("指纹不可算" if digest is None
-                              else ("偏离基准" if (dist or 0) > max_dist else "接近基准"))),
+                              else ("偏离基准" if (dist or 0) > int(max_dist * 64) else "接近基准"))),
         })
 
-    missing = [i["shotNo"] for i in items if not i["exists"]]
     computable = [i for i in items if i["distance"] is not None]
     return {
         "items": items,
         "shotCount": len(items),
         "missing": missing,
         "drifted": drifted,
+        "faceMissing": [],
         "identityCheck": "dhash-frame",
-        "maxDistance": max_dist,
+        "backend": "dhash",
+        "maxDistance": int(max_dist * 64),
         "avgDistance": (round(sum(i["distance"] for i in computable) / len(computable), 1)
                         if computable else None),
-        "note": ("首帧 dHash 比对：只能反映画面整体相似度，不能替代人脸识别；"
-                 "阈值可用 JIMENG_IDENTITY_MAX_DIST 调"),
+        "note": ("未能启用人脸比对（opencv 不可用或首帧读不到" +
+                 (f"：{face_error}" if face_error else "") +
+                 "），退回整幅画面 dHash：只能反映画面整体相似度，不能替代人脸识别"),
     }
 
 

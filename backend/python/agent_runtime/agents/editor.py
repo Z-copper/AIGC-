@@ -20,6 +20,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from agents.deterministic import MissingUpstream, _take
+from agents.subtitles import apply as apply_subtitles
+from agents.subtitles import build_cues, write_srt
 
 STEPS = {"media.edit", "media.final"}
 
@@ -165,6 +167,32 @@ def build(step_key: str, out_dir, run_no: str, revision_no: int,
     out_path = out_root / run_no / "episode" / name
     mode = _concat(paths, out_path, out_root / run_no / ".breakdown")
 
+    # ---- 字幕：先用「镜头时间窗 + 台词」排出 SRT，再按开关封装或烧录 ----
+    sub_mode = (os.environ.get("JIMENG_SUBTITLE_MODE") or "soft").strip().lower()
+    sub_cues = 0
+    sub_path = ""
+    sub_state = "none"
+    sub_error = ""
+    sub_source = ""
+    if sub_mode != "off":
+        audio = _take(out_root, run_no, upstream, "media.audio") or {}
+        voice = audio.get("voiceoverItems") or []
+        cues = build_cues(clips, voice, out_root)
+        if cues:
+            srt = out_root / run_no / "episode" / f"E{episode_no:02d}.srt"
+            write_srt(cues, srt,
+                      with_speaker=(os.environ.get("JIMENG_SUBTITLE_SPEAKER") or "").lower() == "on")
+            got = apply_subtitles(out_path, srt, sub_mode)
+            sub_cues = len(cues)
+            sub_source = cues[0].get("source", "")
+            sub_path = f"/artifacts/{run_no}/episode/E{episode_no:02d}.srt"
+            sub_state = "srt-only" if not got["ok"] else got["mode"]
+            sub_error = got["error"]
+        else:
+            sub_state = "no-lines"      # 全片没台词，不是失败，也不编空字幕
+    else:
+        sub_state = "off"
+
     real_sec = _duration_sec(out_path)
     planned_sec = round(sum(float(c.get("durationSec") or 0) for c in clips), 2)
     drift = round(real_sec - planned_sec, 2) if real_sec else 0.0
@@ -179,7 +207,11 @@ def build(step_key: str, out_dir, run_no: str, revision_no: int,
         "concatMode": mode,
         "engine": "ffmpeg-local",
         "credit": 0,
-        "subtitles": "none",
+        "subtitles": sub_state,
+        "subtitleCues": sub_cues,
+        "subtitlePath": sub_path,
+        "subtitleSource": sub_source,
+        "subtitleError": sub_error,
     }
     if step_key == "media.final":
         # 交付版至少要能播：文件在、时长对得上、不比计划短太多

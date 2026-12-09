@@ -5,10 +5,19 @@ set ROOT=%~dp0..
 cd /d "%ROOT%\backend\python"
 set LLM_MODE=real
 set PYTHONIOENCODING=utf-8
-REM Image generation: real = call Jimeng CLI (about 3 credits per 2K image); mock = placeholder, no network, no cost
+REM Image gen: real = call Jimeng CLI (about 3 credits per 2K image); mock = placeholder, no cost
 set JIMENG_IMAGE_MODE=real
 REM Max characters per run (3 credits each). Keep it small until budget allows.
 set JIMENG_IMAGE_MAX_CHARS=2
+REM Video: mock by default, switch to real to spend credits (about 2 per second)
+set JIMENG_VIDEO_MODE=mock
+set JIMENG_VIDEO_MAX_SHOTS=3
+REM TTS: plan = list only, real = synthesize each line
+set JIMENG_AUDIO_MODE=plan
+REM Subtitles: soft = separate mp4 track | burn = render into picture | off = none
+set JIMENG_SUBTITLE_MODE=soft
+REM Face compare threshold (0-1, HOG cosine distance). Lower = stricter.
+set JIMENG_IDENTITY_MAX_DIST=0.32
 title agent-runtime :8002
 if not exist "%ROOT%\logs" mkdir "%ROOT%\logs"
 echo. >> "%ROOT%\logs\agent-runtime.log"
