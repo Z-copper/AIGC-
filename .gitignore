@@ -54,3 +54,6 @@ docs/proto/gallery*.html
 
 # 页面静态快照：由 npm run snapshot 生成，属于产物
 docs/preview/
+
+# 启动器运行时日志（每次 start-all 覆盖写）
+launchers/*.log

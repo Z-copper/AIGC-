@@ -65,9 +65,14 @@ cd frontend && npm install && cd ..
 然后一键起三个进程：
 
 ```bash
-bash scripts/start.sh        # Git Bash / WSL
-scripts\start.bat            # Windows（每个服务一个窗口）
+bash scripts/start.sh          # Git Bash / WSL
+launchers\start-all.bat        # Windows：双击即可，三个服务各开一个窗口
+launchers\status.bat           # 看三个服务是否活着（HTTP 级检查）
+launchers\stop-all.bat         # 一键全停（按端口杀进程）
 ```
+
+Windows 启动器集中在 `launchers/` 目录，详细说明见 `launchers/README.txt`。
+每个服务跑在独立窗口里，关掉那个窗口就是停掉那个服务，与编辑器/会话完全解耦。
 
 | 服务 | 地址 | 说明 |
 |---|---|---|
