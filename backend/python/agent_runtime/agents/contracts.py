@@ -212,6 +212,11 @@ class Character(_Base):
     name: str = Field(min_length=1, max_length=20)
     anchor: str = Field(min_length=1, max_length=24, description="如 @CHR-01")
     role: str = Field(min_length=1, max_length=16, description="如 主角/对手/帮手")
+    # 人物内核三项：语义评审按 want/wound/flaw 是否互为因果来判人物是不是空的。
+    # 以前契约里只有外形六项，评审却要这三项，模型永远产不出来 → 每轮 fail → 两轮转人工。
+    want: str = Field(min_length=4, max_length=60, description="他想要什么（驱动行动的目标）")
+    wound: str = Field(min_length=4, max_length=60, description="他被什么伤过（造就现在的他）")
+    flaw: str = Field(min_length=4, max_length=60, description="致命缺陷（会让他付出代价）")
     look: str = Field(min_length=10, max_length=160, description="可画的外貌，要能落笔")
     ageBand: str = Field(min_length=2, max_length=12)
     locked: List[str] = Field(min_length=1, max_length=8, description="出图时不许变的特征")
