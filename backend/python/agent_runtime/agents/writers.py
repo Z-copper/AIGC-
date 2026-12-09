@@ -21,6 +21,9 @@ from typing import Any, Dict, List
 from agents.mock_payloads import mock_payload
 from agents.deterministic import STEPS as DETERMINISTIC_STEPS
 from agents.deterministic import build as build_deterministic
+from agents.imagegen import STEPS as IMAGE_STEPS
+from agents.imagegen import build as build_images
+from agents.imagegen import enabled as images_enabled
 from agents.stage_agent import ContractViolation, PromptLibrary, StageAgent
 from judges.rules import _clauses
 from providers.llm import LlmError, LlmProvider
@@ -150,6 +153,24 @@ class MockWriter:
                 "rulesApplied": rules_text.count("## ") if rules_text else 0,
                 "humanComment": human_comment or "",
                 "llmModel": "none",
+            }
+            return payload
+
+        # 出图环节：走真 provider（即梦 CLI）。开关没打开就完全不碰网络，落到下面的占位。
+        # 失败时直接抛错让环节 FAILED：出图花钱，静默降级会让人以为图已经出了。
+        if task_type in IMAGE_STEPS and images_enabled():
+            payload = build_images(self.out_dir, run_no, revision_no, variables)
+            payload["_meta"] = {
+                "stage": stage,
+                "stepKey": task_type,
+                "revisionNo": revision_no,
+                "engine": "dreamina-canvas",
+                "rulesApplied": rules_text.count("## ") if rules_text else 0,
+                "humanComment": human_comment or "",
+                "llmModel": "none",
+                "provider": payload.get("provider"),
+                "model": payload.get("model"),
+                "estimatedCredits": payload.get("estimatedCredits"),
             }
             return payload
 

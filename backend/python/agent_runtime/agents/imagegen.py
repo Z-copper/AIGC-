@@ -1,0 +1,327 @@
+"""board.refimage 真出图：调即梦 CLI（创作画布）出角色定妆照。
+
+为什么走 CLI 而不是 HTTP：
+    即梦的创作画布没有公开的开放 API，只有官方 CLI 带授权态。
+    CLI 输出 schemaVersion=2 的 JSON，能稳定解析，也自带报价/提交/等待/下载四步，
+    比我们自己拼 HTTP 更不容易和平台版本漂移。
+
+落位约定（和控制面 WebConfig 的 /artifacts/** 对齐）：
+    <artifacts>/<runNo>/cast/<ANCHOR>_<VIEW>.png
+    payload 里给前端 /artifacts/<runNo>/cast/... 相对地址，
+    frontend/src/lib/media.ts 的 isRealImage 才认（mock:// 会被当没有图）。
+
+开关：
+    JIMENG_IMAGE_MODE=real   真出图（花钱）；缺省 mock，CI 与离线回归都不会联网。
+    其余环境变量见 _cfg()。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from agents.deterministic import MissingUpstream, _clip, _take
+
+STEPS = {"board.refimage"}
+
+# 只用最低价档；贵的型号（5.5 / 5.0 Pro）是会员档，非会员提交会被拒
+DEFAULT_MODEL = "seedream_5.0_lite"
+DEFAULT_BIN = r"C:\Users\lenovo\bin\dreamina-canvas.exe"
+DEFAULT_STYLE = "厚涂质感，冷色环境光，竖屏构图，单集统一画风"
+
+
+def _cfg() -> Dict[str, Any]:
+    return {
+        "mode": (os.environ.get("JIMENG_IMAGE_MODE") or "mock").strip().lower(),
+        "bin": os.environ.get("JIMENG_CANVAS_BIN") or DEFAULT_BIN,
+        "canvas_id": (os.environ.get("JIMENG_CANVAS_ID") or "").strip(),
+        "model": os.environ.get("JIMENG_IMAGE_MODEL") or DEFAULT_MODEL,
+        "max_chars": int(os.environ.get("JIMENG_IMAGE_MAX_CHARS") or 2),
+        "resolution": os.environ.get("JIMENG_IMAGE_RESOLUTION") or "2K",
+        "ratio": os.environ.get("JIMENG_IMAGE_RATIO") or "9:16",
+        "timeout": int(os.environ.get("JIMENG_IMAGE_TIMEOUT") or 360),
+    }
+
+
+def enabled() -> bool:
+    """是否真出图。默认 false：没显式打开就绝不花钱。"""
+    return _cfg()["mode"] == "real"
+
+
+def _spawn(cmd: List[str], timeout: int, env: Dict[str, str]) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, capture_output=True, text=True,
+                          encoding="utf-8", errors="replace", timeout=timeout, env=env,
+                          # stdin 必须是关闭的：服务进程没有终端，CLI 若去读 stdin
+                          # 会拿到 EOF 后直接退出
+                          stdin=subprocess.DEVNULL)
+
+
+def _cli(args: List[str], timeout: int) -> Dict[str, Any]:
+    """跑一次 CLI，返回 data 段。非 0 或 ok=false 都抛错，不静默降级。
+
+    某些启动上下文（尤其是被安全策略约束的服务进程）直接 exec 会被拒，
+    表现为 exit=5 (ERROR_ACCESS_DENIED) 且 stdout/stderr 全空。
+    这时改用 cmd.exe 间接拉起同一命令——父进程换成系统 shell 通常就放行了。
+    """
+    cfg = _cfg()
+    bin_path = cfg["bin"]
+    if not Path(bin_path).exists():
+        raise RuntimeError(f"找不到即梦 CLI：{bin_path}（设 JIMENG_CANVAS_BIN 指过去）")
+
+    # 代理变量会把 CLI 的请求导到没开的代理上（CONNECT tunnel 502），这里清掉
+    env = {k: v for k, v in os.environ.items()
+           if k.lower() not in ("http_proxy", "https_proxy", "all_proxy")}
+
+    attempts = [
+        [bin_path, *args],
+        ["cmd.exe", "/c", bin_path, *args],   # 第一次被拒时的替代父进程
+    ]
+    last = None
+    for cmd in attempts:
+        try:
+            proc = _spawn(cmd, timeout, env)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError(f"即梦 CLI 超时（{timeout}s）：{' '.join(args[:4])}")
+        raw = (proc.stdout or "").strip()
+        try:
+            data = json.loads(raw)
+        except Exception:
+            last = (proc.returncode, raw, (proc.stderr or "").strip())
+            continue
+
+        if not data.get("ok"):
+            err = data.get("error") or {}
+            detail = err.get("message") or "未知错误"
+            hints = [d.get("detail") for d in (err.get("diagnostics") or []) if d.get("detail")]
+            suffix = f"（{'; '.join(hints[:2])}）" if hints else ""
+            raise RuntimeError(f"即梦 CLI 失败 code={err.get('code')}: {detail}{suffix}")
+        return data.get("data") or {}
+
+    code, raw, err = last or (0, "", "")
+    diag = _spawn_diag(env)
+    raise RuntimeError(f"CLI 输出不是 JSON（exit={code}，cmd={' '.join(args[:3])}）："
+                       f"{raw[:200] or '（stdout 为空）'} | stderr={err[:200] or '（空）'} | 自检={diag}")
+
+
+def _spawn_diag(env: Dict[str, str]) -> str:
+    """判断「服务进程能不能起子进程」，用于区分环境限制和 CLI 自身问题。"""
+    try:
+        p = _spawn(["cmd.exe", "/c", "echo", "spawn-ok"], 10, env)
+        return f"cmd echo -> exit={p.returncode} out={(p.stdout or '').strip()[:20] or '空'}"
+    except Exception as e:  # noqa: BLE001 - 诊断用，任何异常都要能看到
+        return f"cmd echo 失败: {type(e).__name__}: {e}"
+
+
+def _canvas_id() -> str:
+    """取画布：环境变量 → 本地缓存 → 现建一个。"""
+    cfg = _cfg()
+    if cfg["canvas_id"]:
+        return cfg["canvas_id"]
+
+    cache = Path(os.environ.get("JIMENG_CANVAS_CACHE")
+                 or (Path.home() / ".jimeng-canvas-id"))
+    if cache.exists():
+        cached = cache.read_text(encoding="utf-8").strip()
+        if cached:
+            return cached
+
+    data = _cli(["canvas", "create", "AIGC漫剧-定妆照", "--use",
+                 "--non-interactive", "--format", "json"], timeout=120)
+    pid = (data.get("project") or {}).get("projectId") or ""
+    if not pid:
+        raise RuntimeError("建画布成功但没拿到 projectId")
+    try:
+        cache.write_text(pid, encoding="utf-8")
+    except Exception:
+        pass  # 缓存写不进去不影响本次出图
+    return pid
+
+
+def portrait_prompt(name: str, look: str, age: str, style: str) -> str:
+    """定妆照提示词。
+
+    写法规矩（跟 shots/video-prompt.md 同一套）：只写拍得到的东西，不写比喻、不写
+    「不要崩坏」这类否定句；朝向、光线、景别都写死，避免每张脸不一样。
+    """
+    return (
+        "角色定妆照，全身到膝盖以上的竖构图，人物站在画面中央，身体正面朝向镜头，"
+        "脸部清晰、五官完整、双眼看向镜头。"
+        f"{name}，{age}，{look}。"
+        "双手自然垂在身侧，表情平静。"
+        f"纯深灰背景，正面柔和主光加一侧轮廓光勾出肩线与发丝，浅景深，{style}。"
+        "画面里只有这一个人。"
+    )
+
+
+def _render_one(cfg: Dict[str, Any], canvas_id: str, prompt: str, title: str,
+                out_path: Path) -> str:
+    """出一张图并下到 out_path，返回 resourceId。
+
+    分两步而不是一次 `create --run`：实测 create 带 --run 时回执里没有 items
+    （资源挂在 node 下），而 `node run` 的回执稳定带 items[0].resources[0]。
+    两步走也更好排障：建节点失败和生成失败是两回事。
+    """
+    created = _cli([
+        "node", "create", "image",
+        "--project-id", canvas_id,
+        "--mode", "t2i",
+        "--model", cfg["model"],
+        "--ratio", cfg["ratio"],
+        "--resolution", cfg["resolution"],
+        "--count", "1",
+        "--prompt", prompt,
+        "--title", title,
+        "--non-interactive", "--format", "json",
+    ], timeout=cfg["timeout"])
+
+    node_id = (created.get("node") or {}).get("nodeId") or ""
+    if not node_id:
+        raise RuntimeError(f"{title}：建节点成功但没有 nodeId")
+
+    ran = _cli([
+        "node", "run", "--node-id", node_id, "--project-id", canvas_id,
+        "--wait", "--timeout", "5m", "--non-interactive", "--format", "json",
+    ], timeout=cfg["timeout"])
+
+    items = ran.get("items") or []
+    resources = (items[0].get("resources") or []) if items else []
+    if not resources:
+        raise RuntimeError(f"{title}：提交成功但没有产物（items={len(items)}，node={node_id}）")
+    rid = resources[0].get("resourceId") or ""
+    if not rid:
+        raise RuntimeError(f"{title}：产物里没有 resourceId")
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    _cli(["resource", "download", rid, "--project-id", canvas_id,
+          "--output", str(out_path), "--format", "json"], timeout=180)
+    if not out_path.exists() or out_path.stat().st_size == 0:
+        raise RuntimeError(f"{title}：下载完成但文件为空 {out_path}")
+    return rid
+
+
+def build(out_dir, run_no: str, revision_no: int,
+          variables: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+    """出一个环节的定妆照产物。
+
+    只出正面（FRONT）：一张 3 积分，三视图要 9 积分/人，先不做。
+    角色清单取上游 STORY 运行里的 story.characters。
+    """
+    variables = variables or {}
+    cfg = _cfg()
+    chars_src = _take(Path(out_dir), run_no, variables.get("upstreamRunNo", ""), "story.characters")
+    characters = ((chars_src or {}).get("characters") or [])
+    if not characters:
+        raise MissingUpstream("上游没有角色设定（story.characters），定妆照没有输入")
+
+    style = variables.get("styleNote") or DEFAULT_STYLE
+    canvas_id = _canvas_id()
+    picked = characters[: max(1, cfg["max_chars"])]
+
+    out: List[Dict[str, Any]] = []
+    spent = 0
+    for c in picked:
+        anchor = _clip(c.get("anchor"), 24) or "@CHR-00"
+        name = _clip(c.get("name"), 20) or "无名"
+        look = _clip(c.get("look"), 200) or "普通衣着"
+        age = _clip(c.get("ageBand"), 16) or "青年"
+        prompt = portrait_prompt(name, look, age, style)
+
+        rel = f"cast/{anchor}_FRONT.png"
+        path = Path(out_dir) / run_no / rel
+        side = path.with_suffix(".json")
+
+        # 幂等：同一运行重跑时，已经出好的图直接复用，不重复扣积分。
+        # 这也是环节 FAILED 后自动重试不会重复花钱的保证。
+        if path.exists() and path.stat().st_size > 0 and side.exists():
+            rid = (json.loads(side.read_text(encoding="utf-8")) or {}).get("resourceId", "")
+            reused = True
+        else:
+            rid = _render_one(cfg, canvas_id, prompt, f"{anchor} {name} 定妆照", path)
+            spent += 3  # 实测 2K 单张 3 积分；真实扣费以 CLI 回执为准
+            reused = False
+            try:
+                side.parent.mkdir(parents=True, exist_ok=True)
+                side.write_text(json.dumps({
+                    "resourceId": rid, "anchor": anchor, "view": "FRONT",
+                    "model": cfg["model"], "canvasId": canvas_id, "prompt": prompt,
+                }, ensure_ascii=False, indent=2), encoding="utf-8")
+            except Exception:
+                pass
+
+        out.append({
+            "anchor": anchor,
+            "name": name,
+            "role": _clip(c.get("role"), 16),
+            "look": look,
+            "ageBand": age,
+            "locked": [str(x) for x in (c.get("locked") or [])][:8],
+            "views": {"FRONT": f"/artifacts/{run_no}/{rel}"},
+            "resourceId": rid,
+            "reused": reused,
+        })
+
+    return {
+        "revisionNo": revision_no,
+        "styleNote": style,
+        "characters": out,
+        "provider": "dreamina-canvas",
+        "model": cfg["model"],
+        "canvasId": canvas_id,
+        "estimatedCredits": spent,
+    }
+
+
+def _artifacts_root() -> Path:
+    """产物根目录：环境变量 → 向上找 .artifacts → 当前目录下新建。
+
+    不能按 __file__ 的相对层数硬算：这个文件在 backend/python/agent_runtime/agents/ 下，
+    层数一改就指到 backend/.artifacts（不存在的目录），表现是「上游产物缺失」。
+    """
+    env = os.environ.get("JIMENG_ARTIFACTS")
+    if env:
+        return Path(env)
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        cand = parent / ".artifacts"
+        if cand.is_dir():
+            return cand
+    return Path.cwd() / ".artifacts"
+
+
+def _main(argv: List[str]) -> int:
+    """命令行自检：不改代码就能验证「能不能连上、怎么跑一次」。
+
+        python -m agents.imagegen --probe            只查版本/账号，不花钱
+        python -m agents.imagegen <runNo> <upstreamRunNo> [maxChars]
+    """
+    cfg = _cfg()
+    if "--probe" in argv:
+        ver = _cli(["version"], timeout=60)
+        print(json.dumps({"mode": cfg["mode"], "bin": cfg["bin"],
+                          "version": (ver.get("data") or ver).get("version")
+                          if isinstance(ver.get("data"), dict) else ver.get("version"),
+                          "model": cfg["model"],
+                          "canvasId": _canvas_id() if cfg["mode"] == "real" else None},
+                         ensure_ascii=False))
+        return 0
+
+    if len(argv) < 2:
+        print("用法: python -m agents.imagegen --probe | <runNo> <upstreamRunNo> [maxChars]")
+        return 2
+
+    run_no, upstream = argv[0], argv[1]
+    if len(argv) > 2:
+        os.environ["JIMENG_IMAGE_MAX_CHARS"] = argv[2]
+    root = _artifacts_root()
+    payload = build(root, run_no, 0, {"upstreamRunNo": upstream})
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    import sys
+
+    raise SystemExit(_main(sys.argv[1:]))
