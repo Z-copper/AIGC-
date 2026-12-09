@@ -558,8 +558,8 @@ public class RunService {
         List<ApiResponse.ArtifactView> artifacts = repo.listArtifacts(run.id()).stream()
                 .map(a -> new ApiResponse.ArtifactView(a.stepKey(), a.artifactType(), a.refUri(), a.version()))
                 .toList();
-        return new ApiResponse.RunDetail(run.runNo(), run.stage(), run.status(), run.budgetCredit(),
-                run.spentCredit(), dag.gateCount(), briefs(steps, dag), artifacts);
+        return new ApiResponse.RunDetail(run.runNo(), run.projectId(), run.stage(), run.status(),
+                run.budgetCredit(), run.spentCredit(), dag.gateCount(), briefs(steps, dag), artifacts);
     }
 
     public List<ApiResponse.StepBrief> listRuns() {

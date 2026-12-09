@@ -36,7 +36,7 @@ public record ApiResponse(int code, String msg, Object data) {
     public record TimelineEvent(long seq, String step, String type, String taskId, String fp, String remark) {
     }
 
-    public record RunDetail(String runNo, String stage, String status, int budgetCredit, int spentCredit,
+    public record RunDetail(String runNo, long projectId, String stage, String status, int budgetCredit, int spentCredit,
                             int gates, List<StepBrief> steps, List<ArtifactView> artifacts) {
     }
 

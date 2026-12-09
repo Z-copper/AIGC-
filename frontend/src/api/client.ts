@@ -23,6 +23,7 @@ export type StepView = {
 
 export type RunDetail = {
   runNo: string
+  projectId: number
   stage: string
   status: string
   budgetCredit: number

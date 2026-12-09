@@ -49,14 +49,34 @@ export default function Sidebar({ active, stage }: { active?: string; stage?: st
           {STAGES.map((s, i) => {
             const on = s.key === active
             const done = stageIndex > i
+            // 只有「当前运行所处的阶段」才可点：一次运行只跑一个阶段，
+            // 点别的阶段会跳到当前 runNo 下不存在的页面（空白页），比不可点更让人困惑。
+            const current = s.key === (stage ?? active)
+            if (!current) {
+              return (
+                <span
+                  key={s.key}
+                  className="navitem off"
+                  title={
+                    done
+                      ? '这个阶段已经完成，产物可在创作工坊里看'
+                      : '还没开始：跑完当前阶段后，在创作工坊点「进入下一阶段」'
+                  }
+                >
+                  <span className="ico">{done ? '✓' : i + 1}</span>
+                  {s.label}
+                  <span className="tail">{s.gates} 门</span>
+                </span>
+              )
+            }
             return (
               <NavLink
                 key={s.key}
                 className={`navitem ${on ? 'on' : ''}`}
                 to={`/runs/${runNo}/${s.route}`}
-                style={{ color: on ? 'var(--accent)' : done ? 'var(--text-2)' : undefined }}
+                style={{ color: on ? 'var(--accent)' : undefined }}
               >
-                <span className="ico">{done ? '✓' : i + 1}</span>
+                <span className="ico">{i + 1}</span>
                 {s.label}
                 <span className="tail">{s.gates} 门</span>
               </NavLink>

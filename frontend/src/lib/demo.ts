@@ -4,6 +4,7 @@ import { TOTAL_GATES, TOTAL_STEPS } from './constants'
 /** 占位数据：没有真实运行号时页面照常可看（第一期骨架要能演示）。 */
 export const DEMO_RUN: RunDetail = {
   runNo: 'R20261208-0001',
+  projectId: 0,
   stage: 'BOARD',
   status: 'WAITING_GATE',
   budgetCredit: 600,

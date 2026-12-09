@@ -1,19 +1,21 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 import { api, type BudgetView, type RunDetail, type TimelineEvent } from '../api/client'
 import PageShell from '../components/PageShell'
 import PayloadView from '../components/PayloadView'
-import { STATE_LABEL, stateChip } from '../lib/constants'
+import { STAGES, STATE_LABEL, stateChip } from '../lib/constants'
 import { DEMO_RUN, DEMO_TIMELINE } from '../lib/demo'
 
 export default function Workbench() {
   const { runNo = '' } = useParams()
+  const nav = useNavigate()
   const [run, setRun] = useState<RunDetail>(DEMO_RUN)
   const [events, setEvents] = useState<TimelineEvent[]>(DEMO_TIMELINE)
   const [budget, setBudget] = useState<BudgetView | null>(null)
   const [live, setLive] = useState(false)
   const [msg, setMsg] = useState('')
   const [comment, setComment] = useState('')
+  const [nexting, setNexting] = useState(false)
   // 「查看产物」：展开的环节 + 已取回的产物缓存（切走再切回不重新拉）
   const [openStep, setOpenStep] = useState<string | null>(null)
   const [payloads, setPayloads] = useState<Record<string, unknown | 'none'>>({})
@@ -85,12 +87,35 @@ export default function Workbench() {
   }
 
   const done = run.steps.filter((s) => s.state === 'SUCCEEDED').length
+  const stageIdx = STAGES.findIndex((s) => s.key === run.stage)
+  const stageLabel = stageIdx >= 0 ? STAGES[stageIdx].label : run.stage
+  const nextStage = stageIdx >= 0 ? STAGES[stageIdx + 1] : undefined
+  // 本阶段跑完 = 运行 SUCCEEDED 且每个环节都成功。这时再点「继续跑」没有任何环节可派发，
+  // 必须给「进入下一阶段」的口子，否则用户会卡在「点了没反应」。
+  const stageDone = run.status === 'SUCCEEDED' && run.steps.length > 0 && done === run.steps.length
+
+  async function startNextStage() {
+    if (!nextStage || !run.projectId) return
+    setNexting(true)
+    setMsg(`正在创建「${nextStage.label}」阶段的运行…`)
+    try {
+      const r = await api.createRun({
+        stage: nextStage.key,
+        projectId: run.projectId,
+        budgetCredit: run.budgetCredit,
+      })
+      nav(`/runs/${r.runNo}/workbench`)
+    } catch (e) {
+      setMsg(`创建失败：${(e as Error).message}`)
+      setNexting(false)
+    }
+  }
 
   return (
     <PageShell
-      eyebrow="STAGE · 创作工坊"
+      eyebrow="总览 · 创作工坊"
       title="创作工作台"
-      sub="跑到哪、花了多少、下一步谁来动，一屏看清"
+      sub="整集片子的总览：四个阶段跑到哪、花了多少、下一步点哪里。要改内容，去左侧对应阶段页。"
       stage={run.stage}
       right={
         <>
@@ -102,7 +127,15 @@ export default function Workbench() {
             <span className="chip mute">占位数据</span>
           )}
           <span className="chip info">{run.runNo || runNo}</span>
-          <button className="btn primary sm" onClick={dispatch}>继续跑</button>
+          {stageDone ? (
+            nextStage ? (
+              <button className="btn primary sm" onClick={startNextStage} disabled={nexting}>
+                {nexting ? '创建中…' : `进入${nextStage.label}`}
+              </button>
+            ) : null
+          ) : (
+            <button className="btn primary sm" onClick={dispatch}>继续跑</button>
+          )}
         </>
       }
       inspector={
@@ -140,10 +173,28 @@ export default function Workbench() {
 
           <div className="inset">
             <div className="t-11">下一步</div>
-            <div className="t-13">{gate ? `等你确认：${gate.label}` : '继续跑即可'}</div>
+            <div className="t-13">
+              {stageDone
+                ? nextStage
+                  ? `本阶段已完成 → ${nextStage.label}`
+                  : '四个阶段全部完成'
+                : gate
+                  ? `等你确认：${gate.label}`
+                  : '还有环节待跑，点「继续跑」'}
+            </div>
           </div>
 
-          {gate ? (
+          {stageDone ? (
+            nextStage ? (
+              <button className="btn primary wide" onClick={startNextStage} disabled={nexting}>
+                {nexting ? '正在创建…' : `开始${nextStage.label}`}
+              </button>
+            ) : (
+              <div className="chip ok" style={{ justifyContent: 'center' }}>
+                全流程已完成，去「素材包」看交付物
+              </div>
+            )
+          ) : gate ? (
             <div style={{ display: 'grid', gap: 'var(--s-3)' }}>
               <div className="field">
                 <label>打回意见（打回时填）</label>
@@ -164,7 +215,7 @@ export default function Workbench() {
       <div style={{ display: 'grid', gap: 'var(--s-4)' }}>
         <div className="card">
           <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
-            <div className="t-16">{run.stage} 阶段</div>
+            <div className="t-16">{stageLabel} 阶段</div>
             <div className="t-12">已完成 {done} / {run.steps.length} 环节</div>
           </div>
           <div className="bar" style={{ marginTop: 'var(--s-3)' }}>
@@ -172,10 +223,39 @@ export default function Workbench() {
           </div>
         </div>
 
+        {stageDone ? (
+          <div className="card" style={{ borderColor: 'var(--accent)' }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
+              <div className="t-16">{stageLabel}已全部完成</div>
+              <span className="chip ok">{done} / {run.steps.length} 环节</span>
+            </div>
+            <div className="t-12" style={{ marginTop: 'var(--s-2)' }}>
+              {nextStage
+                ? `点下面的按钮会新建一个「${nextStage.label}」运行，项目的选题、题材、画风直接带过去。市场结论在本页「查看产物」里，写故事时可以对照着看。`
+                : '四个阶段全部跑完，去「素材包」页看交付物与 AI 生成标识。'}
+            </div>
+            {nextStage ? (
+              <button
+                className="btn primary"
+                style={{ marginTop: 'var(--s-3)' }}
+                onClick={startNextStage}
+                disabled={nexting}
+              >
+                {nexting ? '正在创建…' : `开始${nextStage.label}`}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+
         <div className="card">
-          <div className="t-16" style={{ marginBottom: 'var(--s-3)' }}>本阶段环节</div>
+          <div className="t-16" style={{ marginBottom: 'var(--s-3)' }}>
+            本阶段环节
+            <span className="t-11" style={{ marginLeft: 'var(--s-2)' }}>
+              按依赖顺序从上到下跑；带「门」的环节跑完会停下来等你确认
+            </span>
+          </div>
           <div style={{ display: 'grid', gap: 'var(--s-2)' }}>
-            {run.steps.map((s) => (
+            {run.steps.map((s, i) => (
               <div key={s.stepKey}>
                 <div
                   className="inset"
@@ -183,6 +263,9 @@ export default function Workbench() {
                 >
                   <div>
                     <div className="t-13">
+                      <span className="t-11" style={{ marginRight: 'var(--s-2)', color: 'var(--text-3)' }}>
+                        {i + 1}
+                      </span>
                       {s.label}
                       {s.isGate ? <span className="chip warn" style={{ marginLeft: 'var(--s-2)' }}>门</span> : null}
                     </div>
