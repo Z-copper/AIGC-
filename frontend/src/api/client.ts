@@ -390,6 +390,12 @@ export const api = {
   packageView: (runNo: string) => request<PackageView>(`/api/runs/${runNo}/package`),
   marketView: (runNo: string) => request<MarketView>(`/api/runs/${runNo}/market`),
 
+  /** 单环节产物原文（创作工坊「查看产物」）。found=false 表示还没跑到。 */
+  artifact: (runNo: string, stepKey: string) =>
+    request<{ runNo: string; stepKey: string; found: boolean; payload?: unknown }>(
+      `/api/runs/${runNo}/artifacts/${stepKey}`,
+    ),
+
   budget: (runNo: string) => request<BudgetView>(`/api/runs/${runNo}/budget`),
 
   raiseBudget: (runNo: string, limitCredit: number) =>

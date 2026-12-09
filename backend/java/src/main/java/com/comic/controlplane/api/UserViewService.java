@@ -162,6 +162,21 @@ public class UserViewService {
         return out;
     }
 
+    /** 单环节产物原文（创作工坊「查看产物」）。found=false 表示还没跑到。 */
+    public Map<String, Object> artifact(String runNo, String stepKey) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("runNo", runNo);
+        out.put("stepKey", stepKey);
+        var artifact = castService.readArtifact(runNo, stepKey);
+        if (artifact.isEmpty()) {
+            out.put("found", false);
+            return out;
+        }
+        out.put("found", true);
+        out.put("payload", artifact.get());
+        return out;
+    }
+
     private void readTopic(String runNo, Map<String, Object> out) {
         var artifact = castService.readArtifact(runNo, "market.topic");
         if (artifact.isEmpty()) {

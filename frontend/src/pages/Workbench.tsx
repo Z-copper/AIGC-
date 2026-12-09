@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { api, type BudgetView, type RunDetail, type TimelineEvent } from '../api/client'
 import PageShell from '../components/PageShell'
+import PayloadView from '../components/PayloadView'
 import { STATE_LABEL, stateChip } from '../lib/constants'
 import { DEMO_RUN, DEMO_TIMELINE } from '../lib/demo'
 
@@ -13,6 +14,9 @@ export default function Workbench() {
   const [live, setLive] = useState(false)
   const [msg, setMsg] = useState('')
   const [comment, setComment] = useState('')
+  // 「查看产物」：展开的环节 + 已取回的产物缓存（切走再切回不重新拉）
+  const [openStep, setOpenStep] = useState<string | null>(null)
+  const [payloads, setPayloads] = useState<Record<string, unknown | 'none'>>({})
 
   const load = useCallback(async () => {
     try {
@@ -37,6 +41,22 @@ export default function Workbench() {
   }, [load])
 
   const gate = run.steps.find((s) => s.state === 'WAITING_GATE')
+
+  async function toggleArtifact(stepKey: string) {
+    if (openStep === stepKey) {
+      setOpenStep(null)
+      return
+    }
+    setOpenStep(stepKey)
+    if (payloads[stepKey] === undefined) {
+      try {
+        const r = await api.artifact(runNo, stepKey)
+        setPayloads((p) => ({ ...p, [stepKey]: r.found ? (r.payload ?? 'none') : 'none' }))
+      } catch {
+        setPayloads((p) => ({ ...p, [stepKey]: 'none' }))
+      }
+    }
+  }
 
   async function dispatch() {
     setMsg('已提交推进…')
@@ -154,20 +174,42 @@ export default function Workbench() {
           <div className="t-16" style={{ marginBottom: 'var(--s-3)' }}>本阶段环节</div>
           <div style={{ display: 'grid', gap: 'var(--s-2)' }}>
             {run.steps.map((s) => (
-              <div
-                key={s.stepKey}
-                className="inset"
-                style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 90px 70px', alignItems: 'center', gap: 'var(--s-3)' }}
-              >
-                <div>
-                  <div className="t-13">
-                    {s.label}
-                    {s.isGate ? <span className="chip warn" style={{ marginLeft: 'var(--s-2)' }}>门</span> : null}
+              <div key={s.stepKey}>
+                <div
+                  className="inset"
+                  style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 90px 70px auto', alignItems: 'center', gap: 'var(--s-3)' }}
+                >
+                  <div>
+                    <div className="t-13">
+                      {s.label}
+                      {s.isGate ? <span className="chip warn" style={{ marginLeft: 'var(--s-2)' }}>门</span> : null}
+                    </div>
+                    <div className="t-11">{s.stepKey}{s.revisionNo ? ` · 第 ${s.revisionNo} 轮修订` : ''}</div>
                   </div>
-                  <div className="t-11">{s.stepKey}{s.revisionNo ? ` · 第 ${s.revisionNo} 轮修订` : ''}</div>
+                  <span className={`chip ${stateChip(s.state)}`}>{STATE_LABEL[s.state] ?? s.state}</span>
+                  <span className="t-11" style={{ textAlign: 'right' }}>{s.state}</span>
+                  <button
+                    className="btn sm"
+                    onClick={() => void toggleArtifact(s.stepKey)}
+                    disabled={s.state !== 'SUCCEEDED' && s.state !== 'WAITING_GATE'}
+                    title={s.state === 'SUCCEEDED' || s.state === 'WAITING_GATE' ? '看这个环节生产了什么' : '环节跑完才能看产物'}
+                  >
+                    {openStep === s.stepKey ? '收起' : '查看产物'}
+                  </button>
                 </div>
-                <span className={`chip ${stateChip(s.state)}`}>{STATE_LABEL[s.state] ?? s.state}</span>
-                <span className="t-11" style={{ textAlign: 'right' }}>{s.state}</span>
+                {openStep === s.stepKey ? (
+                  <div className="inset" style={{ marginTop: 'var(--s-2)', padding: 'var(--s-3)' }}>
+                    {payloads[s.stepKey] === undefined ? (
+                      <div className="t-12" style={{ color: 'var(--text-3)' }}>读取中…</div>
+                    ) : payloads[s.stepKey] === 'none' ? (
+                      <div className="t-12" style={{ color: 'var(--text-3)' }}>
+                        没取到产物：环节可能还没跑到落盘那一步，稍后刷新再试。
+                      </div>
+                    ) : (
+                      <PayloadView payload={payloads[s.stepKey]} />
+                    )}
+                  </div>
+                ) : null}
               </div>
             ))}
           </div>

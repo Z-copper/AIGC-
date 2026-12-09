@@ -47,4 +47,13 @@ public class UserViewController {
     public Map<String, Object> market(@PathVariable String runNo) {
         return service.market(runNo);
     }
+
+    /**
+     * 单环节产物原文。创作工坊「查看产物」用：环节跑完点什么就能看到它生产了什么。
+     * 没跑到或没产物时 found=false，前端显示「还没跑到」，不放假数据。
+     */
+    @GetMapping("/api/runs/{runNo}/artifacts/{stepKey}")
+    public Map<String, Object> artifact(@PathVariable String runNo, @PathVariable String stepKey) {
+        return service.artifact(runNo, stepKey);
+    }
 }
