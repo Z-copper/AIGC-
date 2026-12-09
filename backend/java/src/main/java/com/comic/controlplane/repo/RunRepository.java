@@ -1,5 +1,7 @@
 package com.comic.controlplane.repo;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -13,6 +15,8 @@ import java.util.Optional;
  */
 @Repository
 public class RunRepository {
+
+    private static final Logger log = LoggerFactory.getLogger(RunRepository.class);
 
     private final JdbcTemplate jdbc;
 
@@ -59,6 +63,20 @@ public class RunRepository {
 
     public Optional<RunRow> findRun(String runNo) {
         return jdbc.query("SELECT * FROM wf_run WHERE run_no=? AND is_deleted=0", RUN_MAPPER, runNo)
+                .stream().findFirst();
+    }
+
+    /**
+     * 同项目同阶段最近一次跑成功的运行。
+     *
+     * 用于跨阶段取上游产物：一个 run 只跑一个阶段，BOARD 阶段的「登记角色场景道具」
+     * 需要 STORY 阶段产出的角色/场景/道具清单，那是另一个 run 的产物。
+     * 以前这里没接线，导致下游环节拿不到任何上游数据，只能吃 mock 占位。
+     */
+    public Optional<RunRow> findLatestSucceededRun(long projectId, String stage) {
+        return jdbc.query("SELECT * FROM wf_run WHERE project_id=? AND stage=? AND status='SUCCEEDED'"
+                                + " AND is_deleted=0 ORDER BY id DESC LIMIT 1",
+                        RUN_MAPPER, projectId, stage)
                 .stream().findFirst();
     }
 
@@ -136,8 +154,16 @@ public class RunRepository {
 
     public long appendEvent(long runId, long stepId, String type, String taskId, String fp, String remark) {
         long seq = nextSeq(runId);
-        jdbc.update("INSERT INTO wf_event(run_id, step_id, event_type, task_id, payload_fp, seq_no, remark) "
-                + "VALUES(?,?,?,?,?,?,?)", runId, stepId, type, taskId, fp, seq, remark);
+        // INSERT OR IGNORE：wf_event 上 (task_id, event_type, payload_fp) 是**幂等键**，
+        // 重复写入的正确语义是「忽略这次」，不是「报错并让调用方的事务整体回滚」。
+        // 以前用普通 INSERT，一旦重复（重置状态重跑、promote 重复触发）就抛
+        // SQLITE_CONSTRAINT_UNIQUE，表现成「点继续跑没有任何反应」。
+        int inserted = jdbc.update("INSERT OR IGNORE INTO wf_event(run_id, step_id, event_type, task_id, "
+                + "payload_fp, seq_no, remark) VALUES(?,?,?,?,?,?,?)",
+                runId, stepId, type, taskId, fp, seq, remark);
+        if (inserted == 0) {
+            log.debug("[event] 幂等命中，忽略重复事件 {} {} {}", type, taskId, fp);
+        }
         return seq;
     }
 

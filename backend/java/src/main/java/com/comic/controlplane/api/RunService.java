@@ -393,14 +393,23 @@ public class RunService {
      * 项目不存在就给空表——不让「查不到项目」阻断整条链，Agent 会按空输入降级。
      */
     private Map<String, String> variablesOf(RunRepository.RunRow run) {
-        return projects.find(run.projectId())
-                .map(p -> Map.of(
-                        "topic", blankIfNull(p.topic()),
-                        "genre", blankIfNull(p.genre()),
-                        "artStyle", blankIfNull(p.artStyle()),
-                        "episodeCount", String.valueOf(p.episodeCount()),
-                        "budgetPerEpisode", String.valueOf(p.budgetPerEpisode())))
-                .orElse(Map.of());
+        Map<String, String> vars = new LinkedHashMap<>();
+        projects.find(run.projectId()).ifPresent(p -> {
+            vars.put("topic", blankIfNull(p.topic()));
+            vars.put("genre", blankIfNull(p.genre()));
+            vars.put("artStyle", blankIfNull(p.artStyle()));
+            vars.put("episodeCount", String.valueOf(p.episodeCount()));
+            vars.put("budgetPerEpisode", String.valueOf(p.budgetPerEpisode()));
+        });
+        // 跨阶段取产物：一个 run 只跑一个阶段，下游阶段要读上游那份数据，
+        // 所以把「同项目、上一阶段、最近一次跑成功」的运行号带给 agent。
+        // 不带这个，BOARD 的资产登记、MEDIA 的镜头清单都只能吃 mock 占位。
+        Stage prev = Stage.valueOf(run.stage()).previous();
+        if (prev != null) {
+            repo.findLatestSucceededRun(run.projectId(), prev.name())
+                    .ifPresent(up -> vars.put("upstreamRunNo", up.runNo()));
+        }
+        return vars;
     }
 
     private static String blankIfNull(String s) {
@@ -487,10 +496,13 @@ public class RunService {
                             && StepState.SUCCEEDED.name().equals(byKey.get(dep).state()));
             if (allDone) {
                 repo.markStepReady(step.id());
-                repo.appendEvent(run.id(), step.id(), EventType.READY.name(),
-                        "sys-" + step.stepKey() + "-" + step.revisionNo(),
-                        AgentDispatcher.fingerprint(run.runNo() + "|ready|" + step.stepKey() + "|" + step.revisionNo()),
-                        null);
+                // READY 事件也要幂等：状态被人工重置重跑时，这条会再次触发
+                String readyTaskId = "sys-" + step.stepKey() + "-" + step.revisionNo();
+                String readyFp = AgentDispatcher.fingerprint(
+                        run.runNo() + "|ready|" + step.stepKey() + "|" + step.revisionNo());
+                if (!repo.eventExists(readyTaskId, EventType.READY.name(), readyFp)) {
+                    repo.appendEvent(run.id(), step.id(), EventType.READY.name(), readyTaskId, readyFp, null);
+                }
                 step = repo.findStep(run.id(), node.stepKey()).orElse(step);
                 byKey.put(node.stepKey(), step);
             }

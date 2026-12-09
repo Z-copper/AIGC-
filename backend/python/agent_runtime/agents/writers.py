@@ -19,6 +19,8 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 from agents.mock_payloads import mock_payload
+from agents.deterministic import STEPS as DETERMINISTIC_STEPS
+from agents.deterministic import build as build_deterministic
 from agents.stage_agent import ContractViolation, PromptLibrary, StageAgent
 from judges.rules import _clauses
 from providers.llm import LlmError, LlmProvider
@@ -63,9 +65,10 @@ class MockWriter:
         if not self.agent or not self.agent.supports(step_key):
             return None, {}
         try:
+            upstream_run_no = (variables or {}).get("upstreamRunNo", "")
             payload = self.agent.run(
                 step_key, variables, rules_text, human_comment,
-                extra_context=self._upstream_text(step_key, run_no),
+                extra_context=self._upstream_text(step_key, run_no, upstream_run_no),
             )
             return payload, {}
         except ContractViolation as e:
@@ -78,8 +81,13 @@ class MockWriter:
                 raise
             return None, {"reason": f"llm_{e.kind.lower()}", "detail": [e.message]}
 
-    def _upstream_text(self, step_key: str, run_no: str) -> str:
-        """按提示词里声明的 depends 把上游产物读出来，拼成一段上下文。"""
+    def _upstream_text(self, step_key: str, run_no: str, upstream_run_no: str = "") -> str:
+        """按提示词里声明的 depends 把上游产物读出来，拼成一段上下文。
+
+        先在本运行的产物目录里找，找不到再去上游阶段的运行目录找——
+        一个 run 只跑一个阶段，BOARD 要读的角色/场景/道具都在 STORY 那次运行里。
+        控制面通过 variables.upstreamRunNo 把上游运行号带下来。
+        """
         if not self.out_dir or not run_no:
             return ""
         try:
@@ -90,16 +98,21 @@ class MockWriter:
             return ""
 
         run_dir = self.out_dir / run_no
+        up_dir = self.out_dir / upstream_run_no if upstream_run_no else None
         chunks: List[str] = []
         for dep in spec.depends:
             path = self._latest_artifact(run_dir, dep)
+            origin = ""
+            if not path and up_dir is not None:
+                path = self._latest_artifact(up_dir, dep)
+                origin = f"（来自上游阶段运行 {upstream_run_no}）"
             if not path:
                 chunks.append(f"### {dep}\n（上游产物缺失：该环节可能仍在等待人工确认）")
                 continue
             text = path.read_text(encoding="utf-8")
             if len(text) > UPSTREAM_CHAR_CAP:
                 text = text[:UPSTREAM_CHAR_CAP] + "\n…（已截断）"
-            chunks.append(f"### {dep}\n```json\n{text}\n```")
+            chunks.append(f"### {dep}{origin}\n```json\n{text}\n```")
         return "\n\n".join(chunks)
 
     @staticmethod
@@ -121,6 +134,25 @@ class MockWriter:
               human_comment: str, variables: Dict[str, str] | None = None,
               run_no: str = "") -> Dict[str, Any]:
         variables = variables or {}
+
+        # 确定性环节：算出来的，不调模型。以前它们落到通用占位（一律返回分镜镜头），
+        # 产物结构完全不对，下游读不懂。
+        if task_type in DETERMINISTIC_STEPS:
+            payload = build_deterministic(
+                task_type, self.out_dir, run_no,
+                variables.get("upstreamRunNo", ""), variables,
+            )
+            payload["_meta"] = {
+                "stage": stage,
+                "stepKey": task_type,
+                "revisionNo": revision_no,
+                "engine": "deterministic",
+                "rulesApplied": rules_text.count("## ") if rules_text else 0,
+                "humanComment": human_comment or "",
+                "llmModel": "none",
+            }
+            return payload
+
         payload, degrade = self._try_agent(task_type, variables, rules_text, human_comment, run_no)
         engine = "stage-agent"
         if payload is None:

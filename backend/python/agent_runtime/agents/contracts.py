@@ -307,6 +307,81 @@ class BoardRevise(_Base):
     notes: List[str] = Field(min_length=1, max_length=5, description="每镜改了什么、为什么")
 
 
+# ======================= BOARD 五个确定性环节 =======================
+# 这几个环节不调模型：按上游产物算出来。字段刻意做成「下游能直接吃」的形状，
+# 不做成散文——它们的价值在结构，不在文采。
+# 以前它们没有实现，落到通用占位一律返回分镜镜头，产物结构完全不对。
+
+class AssetEntry(_Base):
+    anchor: str = Field(min_length=1, max_length=24)
+    kind: Literal["角色", "场景", "道具"]
+    name: str = Field(min_length=1, max_length=20)
+    note: str = Field(default="", max_length=80, description="首次出场或用途，一句话")
+
+
+class BoardAssets(_Base):
+    """board.assets 资产登记：把角色/场景/道具统一编号，后续环节只认 anchor"""
+
+    episodeCount: int = Field(ge=1, le=40)
+    assets: List[AssetEntry] = Field(min_length=1, max_length=60)
+
+
+class AnchorIssue(_Base):
+    anchor: str = Field(min_length=1, max_length=24)
+    problem: str = Field(min_length=2, max_length=80)
+
+
+class BoardAnchorCheck(_Base):
+    """board.anchor-check 锚点引用校验"""
+
+    total: int = Field(ge=0, le=200)
+    ok: int = Field(ge=0, le=200)
+    issues: List[AnchorIssue] = Field(default_factory=list, max_length=20)
+
+
+class TimedShot(_Base):
+    no: int = Field(ge=1, le=99)
+    startSec: float = Field(ge=0)
+    endSec: float = Field(ge=0)
+    durationSec: float = Field(ge=0)
+
+
+class BoardTiming(_Base):
+    """board.timing 时长排布：按分镜顺序累加起止秒数"""
+
+    totalSec: float = Field(ge=0)
+    shotCount: int = Field(ge=1, le=99)
+    shots: List[TimedShot] = Field(min_length=1, max_length=99)
+    warnings: List[str] = Field(default_factory=list, max_length=10)
+
+
+class JudgeItem(_Base):
+    rule: str = Field(min_length=2, max_length=40)
+    passed: bool
+    message: str = Field(default="", max_length=120)
+
+
+class BoardJudge(_Base):
+    """board.judge 分镜判据检查"""
+
+    passed: int = Field(ge=0, le=200)
+    failed: int = Field(ge=0, le=200)
+    items: List[JudgeItem] = Field(min_length=1, max_length=40)
+
+
+class PropState(_Base):
+    anchor: str = Field(min_length=1, max_length=24)
+    name: str = Field(min_length=1, max_length=20)
+    appearsIn: List[int] = Field(default_factory=list, max_length=40)
+    state: Literal["已登记", "已使用", "未回收"]
+
+
+class BoardProps(_Base):
+    """board.props 道具三态账本"""
+
+    props: List[PropState] = Field(min_length=1, max_length=30)
+
+
 # ======================= 注册表 =======================
 
 CONTRACTS: dict[str, Type[BaseModel]] = {
@@ -329,8 +404,20 @@ CONTRACTS: dict[str, Type[BaseModel]] = {
 }
 
 
+# 确定性环节：有契约、没有提示词、不调模型（算出来的，见 agents/deterministic.py）。
+# 故意和 CONTRACTS 分开：CONTRACTS 的语义是「要靠提示词驱动模型的环节」，
+# check-prompts 与契约测试都按这个口径和提示词文件对表。
+DETERMINISTIC_CONTRACTS: dict[str, Type[BaseModel]] = {
+    "board.assets": BoardAssets,
+    "board.anchor-check": BoardAnchorCheck,
+    "board.timing": BoardTiming,
+    "board.judge": BoardJudge,
+    "board.props": BoardProps,
+}
+
+
 def contract_for(step_key: str) -> Type[BaseModel] | None:
-    return CONTRACTS.get(step_key)
+    return CONTRACTS.get(step_key) or DETERMINISTIC_CONTRACTS.get(step_key)
 
 
 # 提示词文件里写的是契约类名（`contract: MarketTopic`），不是 stepKey。
