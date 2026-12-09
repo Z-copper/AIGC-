@@ -48,7 +48,9 @@ export default function Workbench() {
       return
     }
     setOpenStep(stepKey)
-    if (payloads[stepKey] === undefined) {
+    // 'none' 是上一次拉取失败（比如当时控制面还没上新端点）的缓存——重试而不是永远显示旧失败
+    if (payloads[stepKey] === undefined || payloads[stepKey] === 'none') {
+      setPayloads((p) => ({ ...p, [stepKey]: undefined }))
       try {
         const r = await api.artifact(runNo, stepKey)
         setPayloads((p) => ({ ...p, [stepKey]: r.found ? (r.payload ?? 'none') : 'none' }))
