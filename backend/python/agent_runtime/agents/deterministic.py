@@ -499,10 +499,15 @@ def media_identity(out_dir: Path, run_no: str, upstream: str,
     if not clips:
         raise MissingUpstream("没有全量出片产物（media.render）")
 
-    try:
-        max_dist = float(os.environ.get("JIMENG_IDENTITY_MAX_DIST") or 0.32)
-    except ValueError:
-        max_dist = 0.32
+    # 阈值默认由实际后端决定（SFace 0.55 / HOG 0.32 尺度不同），
+    # 只有显式设了 JIMENG_IDENTITY_MAX_DIST 才覆盖。
+    explicit: Optional[float] = None
+    raw = os.environ.get("JIMENG_IDENTITY_MAX_DIST")
+    if raw:
+        try:
+            explicit = float(raw)
+        except ValueError:
+            explicit = None
 
     shots: List[tuple] = []
     exists_map: Dict[int, bool] = {}
@@ -521,12 +526,14 @@ def media_identity(out_dir: Path, run_no: str, upstream: str,
     face_error = ""
     if shots:
         try:
-            face = compare_faces(shots, threshold=max_dist)
+            face = compare_faces(shots, threshold=explicit)
         except Exception as exc:      # 人脸比对失败不该让整环节炸掉
             face = None
             face_error = str(exc)[:120]
 
     if face and face.get("backend") not in (None, "none") and face.get("items"):
+        max_dist = float(face.get("maxDistance") or 0.55)
+        backend = str(face.get("backend") or "")
         items = []
         for row in face["items"]:
             items.append({
@@ -543,6 +550,8 @@ def media_identity(out_dir: Path, run_no: str, upstream: str,
             items.append({"shotNo": no, "exists": False, "plannedSec": 0.0,
                           "found": False, "box": None, "distance": None, "verdict": "文件缺失"})
         items.sort(key=lambda i: i["shotNo"])
+        how = ("SFace 128 维人脸特征（余弦距离）" if "sface" in backend
+               else "HOG 特征（余弦距离）")
         return {
             "items": items,
             "shotCount": len(items),
@@ -550,15 +559,16 @@ def media_identity(out_dir: Path, run_no: str, upstream: str,
             "drifted": face.get("drifted") or [],
             "faceMissing": face.get("faceMissing") or [],
             "identityCheck": "face-region",
-            "backend": face.get("backend"),
+            "backend": backend,
             "baselineShot": face.get("baselineShot"),
             "maxDistance": max_dist,
             "avgDistance": face.get("avgDistance"),
-            "note": ("人脸区域比对（HOG 特征余弦距离），不是深度学习人脸识别："
-                     "浓妆、大角度侧脸、双胞胎仍可能判错；阈值用 JIMENG_IDENTITY_MAX_DIST 调"),
+            "note": (f"{how}；阈值 {max_dist} 已按后端标定，可用 JIMENG_IDENTITY_MAX_DIST 覆盖。"
+                     "仍不是万无一失：浓妆、大角度侧脸、双胞胎可能判错"),
         }
 
-    # ---- 兜底：整幅画面 dHash ----
+    # ---- 兜底：整幅画面 dHash（阈值用 0.25，即 16/64 比特）----
+    max_dist = explicit if explicit is not None else 0.25
     items = []
     base_hash: Optional[int] = None
     drifted: List[int] = []

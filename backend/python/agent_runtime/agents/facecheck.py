@@ -82,43 +82,127 @@ def grab_frame(path: Path, width: int = FRAME_WIDTH) -> Optional[Tuple[int, int,
     return tw, th, raw[:need]
 
 
-def _haar_model() -> Optional[str]:
-    """拿到能被 cv2 打开的人脸模型路径。
+def _model_dir() -> Path:
+    return Path(os.environ.get("JIMENG_VISION_DIR")
+                or Path(__file__).resolve().parents[4] / "models" / "vision")
 
-    opencv 的 FileStorage 打不开含中文的路径（本项目根目录就叫
-    「AIGC漫剧自动化」），直接传 site-packages 下的路径会报
-    "Can't open file ... in read mode" 然后静默返回空结果。
-    解法：把 xml 复制到纯 ASCII 的临时目录再加载，只做一次。
+
+def _ascii_safe(src: Path) -> Optional[str]:
+    """把模型文件交到 cv2 手上，绕开中文路径。
+
+    opencv 的 FileStorage / dnn 读模型都打不开含中文的路径（本项目根目录
+    就叫「AIGC漫剧自动化」）：Haar 报 "Can't open file ... in read mode"
+    然后静默返回空结果，onnx 直接抛 Bad argument。所以复制到纯 ASCII 的
+    临时目录再加载；模型本体仍放项目里，只在加载时做这次拷贝。
     """
+    if not src.exists():
+        return None
+    try:
+        str(src).encode("ascii")
+        return str(src)
+    except UnicodeEncodeError:
+        import tempfile
+        safe = Path(tempfile.gettempdir()) / "aigc-cv-models" / src.name
+        try:
+            safe.parent.mkdir(parents=True, exist_ok=True)
+            if not safe.exists() or safe.stat().st_size != src.stat().st_size:
+                shutil.copy2(src, safe)
+            return str(safe)
+        except Exception:
+            return None
+
+
+def _haar_model() -> Optional[str]:
+    """Haar 级联（opencv 自带，YuNet 不可用时的兜底）。"""
     try:
         import cv2
     except Exception:
         return None
-
-    cands: List[str] = []
     env = os.environ.get("JIMENG_HAAR_MODEL")
-    if env:
-        cands.append(env)
-    cands.append(str(Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"))
+    cand = Path(env) if env else Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"
+    return _ascii_safe(cand)
 
-    for c in cands:
-        p = Path(c)
-        if not p.exists():
-            continue
-        try:
-            str(p).encode("ascii")
-            return str(p)
-        except UnicodeEncodeError:
-            import tempfile
-            safe = Path(tempfile.gettempdir()) / "aigc-cv-models" / p.name
-            try:
-                safe.parent.mkdir(parents=True, exist_ok=True)
-                if not safe.exists() or safe.stat().st_size != p.stat().st_size:
-                    shutil.copy2(p, safe)
-                return str(safe)
-            except Exception:
+
+_YUNET_CACHE: Dict[str, Any] = {}
+_SFACE_CACHE: Dict[str, Any] = {}
+
+
+def _yunet(size: Tuple[int, int]) -> Optional[Any]:
+    """YuNet 人脸检测器（DNN）。比 Haar 稳得多，是首选。"""
+    path = _ascii_safe(_model_dir() / "yunet.onnx")
+    if not path:
+        return None
+    try:
+        import cv2
+        key = f"{path}|{size[0]}x{size[1]}"
+        if key not in _YUNET_CACHE:
+            det = cv2.FaceDetectorYN_create(path, "", size, 0.6, 0.3, 50)
+            if det is None:
                 return None
-    return None
+            _YUNET_CACHE[key] = det
+        det = _YUNET_CACHE[key]
+        det.setInputSize(size)
+        return det
+    except Exception:
+        return None
+
+
+def _sface() -> Optional[Any]:
+    """SFace 人脸特征提取器（128 维 embedding）。"""
+    path = _ascii_safe(_model_dir() / "sface.onnx")
+    if not path:
+        return None
+    try:
+        import cv2
+        if path not in _SFACE_CACHE:
+            _SFACE_CACHE[path] = cv2.FaceRecognizerSF_create(path, "")
+        return _SFACE_CACHE[path]
+    except Exception:
+        return None
+
+
+def _detect_yunet(frame: Tuple[int, int, bytes]) -> Optional[List[Dict[str, Any]]]:
+    """YuNet 检测，按面积排序返回（带 15 维原始行，SFace 对齐要用）。"""
+    try:
+        import cv2
+        import numpy as np
+    except Exception:
+        return None
+    w, h, raw = frame
+    det = _yunet((w, h))
+    if det is None:
+        return None
+    try:
+        img = np.frombuffer(raw, dtype=np.uint8).reshape(h, w, 3)
+        bgr = cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
+        _, faces = det.detect(bgr)
+        if faces is None or len(faces) == 0:
+            return None
+        rows = sorted(faces, key=lambda f: f[2] * f[3], reverse=True)
+        return [{"x": int(f[0]), "y": int(f[1]), "w": int(f[2]), "h": int(f[3]),
+                 "score": round(float(f[14]), 4) if len(f) > 14 else 0.0,
+                 "row": f} for f in rows[:3]]
+    except Exception:
+        return None
+
+
+def _sface_feature(frame: Tuple[int, int, bytes], row: Any) -> Optional[Any]:
+    """按检测行做人脸对齐，再抽 128 维特征。对齐是 SFace 精度的关键。"""
+    try:
+        import cv2
+        import numpy as np
+    except Exception:
+        return None
+    w, h, raw = frame
+    rec = _sface()
+    if rec is None:
+        return None
+    try:
+        img = np.frombuffer(raw, dtype=np.uint8).reshape(h, w, 3)
+        bgr = cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
+        return np.asarray(rec.feature(rec.alignCrop(bgr, row)), dtype="float32").ravel()
+    except Exception:
+        return None
 
 
 def _hog(gray: Any) -> Optional[Any]:
@@ -435,7 +519,7 @@ def _descriptor(frame: Tuple[int, int, bytes], box: Dict[str, int]) -> Optional[
 def analyze(path: Path) -> Dict[str, Any]:
     """分析一个片段/一张图：找脸 + 算描述子。"""
     # 有 cv2 时用 480 宽：320 下中景人脸只有十几像素，Haar 漏检率高
-    has_cv2 = _haar_model() is not None
+    has_cv2 = _haar_model() is not None or _yunet((8, 8)) is not None
     frame = grab_frame(path, width=480 if has_cv2 else FRAME_WIDTH)
     if frame is None:
         return {"found": False, "backend": "none", "reason": "读不到首帧"}
@@ -443,16 +527,22 @@ def analyze(path: Path) -> Dict[str, Any]:
     boxes: List[Dict[str, Any]] = []
     backend = "skin-region"
 
-    haar = _detect_cv2(frame)
-    if haar:
-        backend = "cv2-haar"
-        w, h, _ = frame
-        for (x, y, bw, bh) in haar:
-            boxes.append({"x": x, "y": y, "w": bw, "h": bh,
-                          "score": round((bw * bh) / float(w * h), 5)})
-        boxes.sort(key=lambda b: b["score"], reverse=True)
+    # 优先级：YuNet（DNN，最稳）→ Haar（自带级联）→ 肤色（零依赖）
+    yu = _detect_yunet(frame)
+    if yu:
+        backend = "yunet"
+        boxes = yu
     else:
-        boxes = _detect_skin(frame)
+        haar = _detect_cv2(frame)
+        if haar:
+            backend = "cv2-haar"
+            w, h, _ = frame
+            for (x, y, bw, bh) in haar:
+                boxes.append({"x": x, "y": y, "w": bw, "h": bh,
+                              "score": round((bw * bh) / float(w * h), 5)})
+            boxes.sort(key=lambda b: b["score"], reverse=True)
+        else:
+            boxes = _detect_skin(frame)
 
     if not boxes:
         return {"found": False, "backend": backend, "reason": "未检出人脸区域"}
@@ -470,21 +560,40 @@ def analyze(path: Path) -> Dict[str, Any]:
         "faceCount": len(boxes),
         **desc,
     }
-    face = _face_gray(frame, boxes[0])
-    hog = _hog(face) if face is not None else None
-    if hog is not None:
-        out["_hog"] = hog          # 只在本模块内部用于比对，不写进产物
+
+    # SFace 特征（128 维，真 embedding）；拿不到再退回 HOG
+    if backend == "yunet" and boxes[0].get("row") is not None:
+        emb = _sface_feature(frame, boxes[0]["row"])
+        if emb is not None:
+            out["_emb"] = emb
+            out["backend"] = "yunet-sface"
+    if out.get("_emb") is None:
+        face = _face_gray(frame, boxes[0])
+        hog = _hog(face) if face is not None else None
+        if hog is not None:
+            out["_hog"] = hog          # 只在本模块内部用于比对，不写进产物
     return out
 
 
 def distance(a: Dict[str, Any], b: Dict[str, Any]) -> Optional[float]:
     """两张脸的差异，0=极像，1=完全不同。
 
-    优先用 HOG 余弦距离（有 opencv 时）；没有就退回 dHash + 颜色直方图，
-    并且这个降级会体现在 backend 里，让人知道结论有多少可信度。
+    三级降级，优先级即精度：SFace embedding（余弦）> HOG > dHash+直方图。
+    当前用的是哪一级，看 analyze() 返回的 backend。
     """
     if not a.get("found") or not b.get("found"):
         return None
+
+    ea, eb = a.get("_emb"), b.get("_emb")
+    if ea is not None and eb is not None:
+        try:
+            import numpy as np
+            na = float(np.sqrt((ea * ea).sum())) + 1e-6
+            nb = float(np.sqrt((eb * eb).sum())) + 1e-6
+            cos = float(np.dot(ea, eb) / (na * nb))
+            return round(max(0.0, 1.0 - cos), 4)
+        except Exception:
+            pass
 
     ha, hb = a.get("_hog"), b.get("_hog")
     if ha is not None and hb is not None:
@@ -502,7 +611,23 @@ def distance(a: Dict[str, Any], b: Dict[str, Any]) -> Optional[float]:
     return round(0.6 * ham + 0.4 * la, 4)
 
 
-def compare(shots: List[Tuple[int, Path]], threshold: float = 0.32) -> Dict[str, Any]:
+# 不同比对方式的阈值不能共用：三者尺度完全不同
+#   sface  0.55  实测同人同片 0.24、同角色跨镜头生成 0.49、异人 0.93~0.96
+#          （0.55 留出「换个镜头脸略变」的余量，又不至于把两个人放过）
+#   hog    0.32  实测同人 0.18、异人 0.52~0.60
+#   dhash  0.25  即 16/64 比特，整幅画面比，本来就粗
+DEFAULT_THRESHOLD = {"sface": 0.55, "hog": 0.32, "dhash": 0.25}
+
+
+def threshold_for(backend: str) -> float:
+    if backend and "sface" in backend:
+        return DEFAULT_THRESHOLD["sface"]
+    if backend in ("yunet", "cv2-haar", "skin-region"):
+        return DEFAULT_THRESHOLD["hog"]
+    return DEFAULT_THRESHOLD["dhash"]
+
+
+def compare(shots: List[Tuple[int, Path]], threshold: Optional[float] = None) -> Dict[str, Any]:
     """逐片段比对，返回每段结果 + 相对基准的漂移清单。
 
     shots 是 [(镜号, 文件路径)]，镜号由调用方从产物里取，不从文件名猜——
@@ -510,6 +635,9 @@ def compare(shots: List[Tuple[int, Path]], threshold: float = 0.32) -> Dict[str,
 
     基准取第一个「检出人脸」的片段，而不是第 1 镜：第 1 镜可能是远景或空镜，
     拿它当基准等于用一张没有脸的画面去比，会把后面所有镜头判成漂移。
+
+    threshold 传 None 时按实际用上的后端取默认值——SFace 和 HOG 的数值
+    不在一个尺度上，共用一个阈值必然误判。
     """
     results: List[Dict[str, Any]] = []
     base: Optional[Dict[str, Any]] = None
@@ -518,8 +646,13 @@ def compare(shots: List[Tuple[int, Path]], threshold: float = 0.32) -> Dict[str,
     missing_face: List[int] = []
     distances: List[float] = []
 
-    for no, p in shots:
-        got = analyze(p)
+    analyzed = [(no, analyze(p)) for no, p in shots]
+    backend = next((g.get("backend") for _, g in analyzed
+                    if g.get("backend") not in (None, "none", "skin-region")), "skin-region")
+    if threshold is None:
+        threshold = threshold_for(backend)
+
+    for no, got in analyzed:
         row: Dict[str, Any] = {"shotNo": no, "found": bool(got.get("found")),
                                "backend": got.get("backend"), "reason": got.get("reason", "")}
         if not got.get("found"):
@@ -547,8 +680,6 @@ def compare(shots: List[Tuple[int, Path]], threshold: float = 0.32) -> Dict[str,
                     row["verdict"] = "接近基准"
         results.append(row)
 
-    backend = next((r["backend"] for r in results
-                    if r.get("backend") not in (None, "none")), "none")
     return {
         "items": results,
         "backend": backend,

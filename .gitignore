@@ -57,3 +57,7 @@ docs/preview/
 
 # 启动器运行时日志（每次 start-all 覆盖写）
 launchers/*.log
+
+# 视觉模型不进仓库（38MB），用 scripts/fetch_vision_models.py 按需拉取
+models/vision/*.onnx
+models/vision/*.xml

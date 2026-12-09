@@ -354,12 +354,20 @@ def rule_identity_honest(payload: dict) -> JudgeResult:
 
     if kind == "face-region":
         # 声明了人脸比对，就必须真有一个后端在算；否则等于把 dHash 冒充成人脸识别
-        if not payload.get("backend") or payload.get("backend") == "none":
+        backend = str(payload.get("backend") or "")
+        if not backend or backend == "none":
             return JudgeResult("identity.backend", False, "声明人脸比对但没有可用后端")
         # 同一个镜号不能既「没检出人脸」又「判为漂移」，那是自相矛盾
         both = set(payload.get("faceMissing") or []) & set(payload.get("drifted") or [])
         if both:
             return JudgeResult("identity.consistency", False, f"同镜既未检出又判漂移：{sorted(both)[:5]}")
+        # SFace 的余弦距离尺度比 HOG 宽：套用 0.32 会把「同角色换个镜头」判成漂移，
+        # 白白触发重出（每镜都要花积分），所以这里给个下限提醒，不直接判失败
+        if "sface" in backend and isinstance(payload.get("maxDistance"), (int, float)) \
+                and float(payload["maxDistance"]) < 0.4:
+            return JudgeResult("identity.threshold_scale", True,
+                               f"SFace 阈值 {payload['maxDistance']} 偏小，可能把同角色跨镜头判成漂移",
+                               severity="WARN")
 
     missing = payload.get("missing") or []
     return JudgeResult("identity.files", not missing,

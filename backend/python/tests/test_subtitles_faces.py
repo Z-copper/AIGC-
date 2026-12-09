@@ -81,6 +81,20 @@ class TestFaceDistance(unittest.TestCase):
         self.assertIn("reason", got)
 
 
+class TestThresholdPerBackend(unittest.TestCase):
+    """SFace 和 HOG 的数值不在一个尺度上，阈值必须分开，否则必然误判。"""
+
+    def test_sface_and_hog_use_different_thresholds(self):
+        self.assertNotEqual(facecheck.threshold_for("yunet-sface"),
+                            facecheck.threshold_for("cv2-haar"))
+        self.assertGreater(facecheck.threshold_for("yunet-sface"),
+                           facecheck.threshold_for("cv2-haar"),
+                           "SFace 的余弦距离尺度比 HOG 宽松，阈值必须更大")
+
+    def test_unknown_backend_falls_back_to_dhash(self):
+        self.assertEqual(facecheck.threshold_for("none"), facecheck.DEFAULT_THRESHOLD["dhash"])
+
+
 class TestHonestyRules(unittest.TestCase):
     def test_face_region_without_backend_fails(self):
         r = rule_identity_honest({"identityCheck": "face-region", "maxDistance": 0.32,

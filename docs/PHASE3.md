@@ -87,35 +87,55 @@ payload 一律返回 `/artifacts/...` 相对地址，控制面 `WebConfig` 直�
 
 ## 人脸比对（`media.identity`）
 
-分两档，`identityCheck` 明确区分，绝不混说：
+三档后端，按可用性自动选，`identityCheck` / `backend` 明确写进产物，绝不混说：
 
-| 档 | 判定方式 | 能回答什么 |
+| 后端 | 检测 | 比对 | 能力 |
+|---|---|---|---|
+| `yunet-sface` | YuNet（DNN） | SFace 128 维 embedding，余弦距离 | **真·人脸识别**，跨镜头认人 |
+| `yunet` / `cv2-haar` | YuNet / Haar | HOG 特征，余弦距离 | 比画面指纹强，但不如 embedding |
+| `skin-region` | 肤色分割 + 连通域 | 同上 | 零依赖兜底，雨夜暖光下会误检 |
+| `dhash-frame` | 无 | 整幅首帧 9×8 指纹 | 只能说画面像不像 |
+
+**阈值必须按后端分开**，这是踩过的坑：SFace 和 HOG 的数值根本不在一个尺度。
+
+| 后端 | 默认阈值 | 标定样本 |
 |---|---|---|
-| `face-region` | Haar 检测人脸框 → 裁 64×64 → HOG（8×8 格 9 方向、2×2 块归一化）→ 余弦距离 | 是不是同一个人（有真实辨识力） |
-| `dhash-frame` | 整幅首帧 9×8 dHash | 画面像不像（换机位同人也会报警） |
+| SFace | **0.55** | 同人同片 0.24 / 同角色跨镜头生成 0.49 / 异人 0.93~0.96 |
+| HOG | 0.32 | 同人 0.18 / 异人 0.52~0.60 |
+| dHash | 0.25（16/64 比特） | 整幅画面，本来就粗 |
 
-检测这一层做了四道过滤，都是实测调出来的：
+> 之前统一用 0.32 时，「同一角色相邻两次生成」距离 0.485 会被判成漂移，白白触发重出（每个镜头都要花积分）。改成按后端取值后不会了。
 
-1. **多参数投票**：4 组 scaleFactor/minNeighbors 各扫一遍，真脸会被反复检出，误检只在宽松组出现（实测同一帧真脸 4 票、远处窗户 3 票）；
-2. **肤色占比 ≥ 0.30**：真脸 0.53、暖光窗户 0.11、积水反光 0.41；
-3. **位置**：脸中心必须在画面上 58% 以内；
-4. **亮度/纹理**：均值 28~215、标准差 ≥ 10。
+检测层的四道过滤（Haar 路径用，YuNet 自带置信度门槛）：
 
-模型路径的坑：opencv 的 `FileStorage` **打不开含中文的路径**（本项目根目录就叫「AIGC漫剧自动化」），直接传 `cv2.data.haarcascades` 会报 `Can't open file ... in read mode` 然后静默返回空结果。代码里会把 xml 复制到 `%TEMP%\aigc-cv-models\` 再加载。
+1. **多参数投票**——真脸会被 4 组参数反复检出，误检只在宽松组出现；
+2. **肤色占比 ≥ 0.30**——真脸 0.53、暖光窗户 0.11、积水反光 0.41；
+3. 脸中心必须在画面上 58% 以内；
+4. 框内亮度均值 28~215、标准差 ≥ 10。
 
-阈值 `JIMENG_IDENTITY_MAX_DIST`（默认 0.32），实测标定：
+### 模型怎么来（不进仓库）
 
-| 样本 | 距离 | 结论 |
-|---|---|---|
-| 同一段视频 0s vs 3s（同一人） | 0.18 | 不报警 ✅ |
-| 雨夜女子 vs 仙侠剑修 | 0.52 | 漂移 ✅ |
-| 雨夜女子 vs 双人定妆（黑衣） | 0.60 | 漂移 ✅ |
+```bash
+python scripts/fetch_vision_models.py -x 127.0.0.1:7897   # 走本地代理
+```
 
-**边界**：HOG 不是 ArcFace 那类 embedding。浓妆、大角度侧脸、同卵双胞胎仍可能判错；产物 `note` 里写死了这句话，判据也要求声明 backend，不许把 dHash 冒充成人脸识别。
+- `yunet.onnx` 232 KB、`sface.onnx` 38 MB，来源是 `opencv/opencv_zoo`
+- **必须走 `media.githubusercontent.com`**：走 `raw.githubusercontent.com` 只会拿到 131 字节的 Git LFS 指针
+- 缺模型不会崩：自动降级到 Haar / HOG / dHash，并在 `backend` 里声明
+
+### 中文路径（同一个坑，两处）
+
+opencv 读模型打不开含中文的路径（项目根目录就叫「AIGC漫剧自动化」）：
+
+- Haar xml → 报 `Can't open file ... in read mode`，**静默返回空框**
+- onnx → 抛 `Bad argument` 直接失败
+
+代码里统一用 `_ascii_safe()`：模型仍放项目里，加载时复制到 `%TEMP%\aigc-cv-models\` 再读。
 
 ## 还没做
 
 - 真跑一次全链路（出图 → 首帧 → 出片 → 比对 → 重出 → 合成 → 对账）
-- 人脸 embedding 档（需要 insightface/onnxruntime + 模型权重，本机 GitHub 与 jsdelivr 均不通）
+- 人脸库的「预建底库」：现在每批只在批内比第一张脸，跨**运行**比对还没接
+
 
 
