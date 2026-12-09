@@ -27,6 +27,10 @@ Platform = Literal["抖音", "快手", "红果", "番茄", "B站", "视频号"]
 # ---- 市场结论 ----
 Verdict = Literal["GO", "GO_WITH_RISK", "HOLD", "NO_GO"]
 
+# ---- 剧本审稿结论（story.review）----
+# pass=可进制作；warn=有瑕疵但能放行；fail=必须改
+ReviewVerdict = Literal["pass", "warn", "fail"]
+
 # ---- 受众性别 ----
 AudienceGender = Literal["男", "女", "全年龄"]
 

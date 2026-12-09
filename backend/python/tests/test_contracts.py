@@ -166,9 +166,19 @@ class TestRepairLoop(unittest.TestCase):
 
 
 class TestPromptLibrary(unittest.TestCase):
-    def test_all_fifteen_steps_present(self):
+    def test_every_contract_has_prompt(self):
+        """提示词与契约必须一一对应。
+
+        以前这里写死 15，新增环节时只会得到「16 != 15」这种没信息量的红。
+        改成和 CONTRACTS 对表：少一个提示词就是「契约有、提示词没有」，
+        多一个就是「提示词有、契约没有」，一眼知道该补哪边。
+        """
         lib = PromptLibrary()
-        self.assertEqual(len(lib.steps()), 15, f"实际提示词：{lib.steps()}")
+        steps = set(lib.steps())
+        contracts = set(CONTRACTS)
+        self.assertEqual(steps, contracts,
+                         f"只有提示词没有契约：{sorted(steps - contracts)}；"
+                         f"只有契约没有提示词：{sorted(contracts - steps)}")
 
     def test_meta_is_not_written_by_model(self):
         """_meta 属于运行时，不该出现在契约里——出现了就说明字段设计串了。"""

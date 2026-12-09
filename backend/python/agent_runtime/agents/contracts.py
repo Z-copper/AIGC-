@@ -13,13 +13,13 @@
 
 from __future__ import annotations
 
-from typing import List, Type
+from typing import List, Literal, Type
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from agents.lexicon import (
     AspectRatio, AudienceGender, CameraMove, HeatLevel, Platform,
-    ShotSize, SubGenre, Tone, Transition, Verdict,
+    ReviewVerdict, ShotSize, SubGenre, Tone, Transition, Verdict,
 )
 
 
@@ -260,6 +260,31 @@ class StoryScript(_Base):
     scenes: List[ScriptScene] = Field(min_length=1, max_length=15)
 
 
+class ReviewIssue(_Base):
+    aspect: Literal["逻辑", "人物", "台词", "节奏"]
+    issue: str = Field(min_length=6, max_length=120,
+                       description="哪里有问题，要指到具体场次或台词")
+    suggestion: str = Field(min_length=6, max_length=140,
+                            description="怎么改，给能直接落笔的改法")
+
+
+class StoryReview(_Base):
+    """story.review 剧本审稿（GATE）
+
+    这个环节以前只有 DAG 节点没有契约与提示词，执行时落到 mock 兜底，
+    产出是「占位一句话故事」，判据 global.no_placeholder 如实抓住并两轮打回转人工。
+    现在补成真环节：读上游剧本，按逻辑/人物/台词/节奏四个维度出审稿意见。
+    """
+
+    verdict: ReviewVerdict
+    score: int = Field(ge=0, le=100, description="综合分，90 以上可直接进制作")
+    summary: str = Field(min_length=10, max_length=200, description="一段话说清这集能不能用")
+    issues: List[ReviewIssue] = Field(min_length=1, max_length=8,
+                                      description="必须指出的问题，至少一条")
+    strengths: List[str] = Field(default_factory=list, max_length=4,
+                                 description="写得好的地方；没有就给空数组，不要硬夸")
+
+
 # ======================= BOARD 两个文本环节 =======================
 
 class BoardStoryboard(_Base):
@@ -298,6 +323,7 @@ CONTRACTS: dict[str, Type[BaseModel]] = {
     "story.characters": StoryCharacters,
     "story.props": StoryProps,
     "story.script": StoryScript,
+    "story.review": StoryReview,
     "board.storyboard": BoardStoryboard,
     "board.revise": BoardRevise,
 }
