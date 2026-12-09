@@ -67,24 +67,48 @@ public class AgentDispatcher {
     private ResultEnvelope httpCall(TaskEnvelope task) {
         long timeout = props.agentRuntime().timeoutMs();
         String base = props.agentRuntime().url();
+        String json;
         try {
-            String json = mapper.writeValueAsString(task);
-            HttpRequest req = HttpRequest.newBuilder(URI.create(base + "/execute"))
-                    .timeout(Duration.ofMillis(timeout))
-                    .header("Content-Type", "application/json; charset=utf-8")
-                    .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8))
-                    .build();
-            HttpResponse<String> resp = HTTP.send(req,
-                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            if (resp.statusCode() != 200) {
-                return failed(task, "Agent 服务返回 " + resp.statusCode() + " " + trim(resp.body()));
-            }
-            return mapper.readValue(resp.body(), ResultEnvelope.class);
-        } catch (HttpTimeoutException e) {
-            return failed(task, "Agent 超时（" + timeout + "ms）");
+            json = mapper.writeValueAsString(task);
         } catch (Exception e) {
-            return failed(task, "派发失败: " + e.getClass().getSimpleName() + " " + e.getMessage());
+            return failed(task, "信封序列化失败: " + e.getMessage());
         }
+        HttpRequest req = HttpRequest.newBuilder(URI.create(base + "/execute"))
+                .timeout(Duration.ofMillis(timeout))
+                .header("Content-Type", "application/json; charset=utf-8")
+                .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8))
+                .build();
+
+        // 连接类失败重试 3 次：agent 服务刚重启/短暂不可达时，一次 ConnectException
+        // 不代表这个环节做不出来。以前不重试，用户看到的就是「任务失败」——很容易
+        // 被误解成「缺模型」或「内容生成不出来」，实际上只是那一刻端口没在听。
+        // 超时不重试：超时说明请求可能已经在 agent 侧执行，重发等于重复花钱。
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            try {
+                HttpResponse<String> resp = HTTP.send(req,
+                        HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                if (resp.statusCode() != 200) {
+                    return failed(task, "Agent 服务返回 " + resp.statusCode() + " " + trim(resp.body()));
+                }
+                return mapper.readValue(resp.body(), ResultEnvelope.class);
+            } catch (HttpTimeoutException e) {
+                return failed(task, "Agent 超时（" + timeout + "ms）");
+            } catch (Exception e) {
+                if (attempt == 3) {
+                    return failed(task, "派发失败: " + e.getClass().getSimpleName() + " " + e.getMessage()
+                            + "（已重试 3 次，检查 agent-runtime 是否在 8002 监听）");
+                }
+                log.warn("[dispatcher] {} 第 {} 次派发失败（{} {}），1.5s 后重试",
+                        task.taskType(), attempt, e.getClass().getSimpleName(), e.getMessage());
+                try {
+                    TimeUnit.MILLISECONDS.sleep(1500);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    return failed(task, "派发被中断");
+                }
+            }
+        }
+        return failed(task, "派发失败");
     }
 
     /** 规范 JSON 指纹：键排序、无空白，sha256。 */
