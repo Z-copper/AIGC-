@@ -17,7 +17,10 @@
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any, Dict, List, Optional
+
+log = logging.getLogger(__name__)
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -132,17 +135,20 @@ def review_payload(step_key: str, payload: dict, llm) -> Optional[Dict[str, Any]
             reply = llm.complete(REVIEW_SYSTEM, user, max_tokens=budget,
                                  purpose="judge", temperature=0.3, json_mode=True)
             break
-        except Exception:
-            continue
+        except Exception as e:
+            log.warning("语义评审 %s 调用失败（预算 %s）：%s: %s", step_key, budget, type(e).__name__, e)
+            reply = None
     if reply is None:
         # 评审器自身的失败（网络/余额/超时）不阻塞生产链路
         return None
     raw = _extract_json(reply.text)
     if raw is None:
+        log.warning("语义评审 %s 返回的不是 JSON，前 200 字：%s", step_key, (reply.text or "")[:200])
         return None
     try:
         review = SemanticReview.model_validate(raw)
-    except Exception:
+    except Exception as e:
+        log.warning("语义评审 %s 结果不合结构：%s", step_key, e)
         return None
     return {
         "verdict": review.verdict,
@@ -153,12 +159,17 @@ def review_payload(step_key: str, payload: dict, llm) -> Optional[Dict[str, Any]
     }
 
 
-def render_review_note(review: Optional[dict], mechanical_ok: bool) -> str:
+def render_review_note(review: Optional[dict], mechanical_ok: bool, step_key: str = "") -> str:
     """把语义评审结果渲染成 review_note。约定：含「不通过」三个字就会触发打回。"""
     if not mechanical_ok:
         return "机判未通过"  # 不会走到这，防御性兜底
     if review is None:
-        return "复核通过（机判全过；语义评审本轮未执行）"
+        # 不参与语义评审的环节（结构类/清单类，如 story.props）别提评审：
+        # 写「本轮未执行」会让人以为评审坏了，其实这个环节本来就不该评审。
+        if step_key and step_key not in SEMANTIC_STEPS:
+            return "复核通过（机判全过）"
+        # 该评审却没跑成：跳过不阻塞生产，但要说清是跳过，不是通过。
+        return "复核通过（机判全过；语义评审本轮跳过——评审器调用失败，详见服务日志）"
     head = f"语义评审 {review['score']} 分（{review['verdict']}）：{review['summary']}"
     if review["verdict"] == "fail":
         problems = "；".join(

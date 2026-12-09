@@ -89,7 +89,7 @@ def build_graph(assembler: Assembler, llm: LlmProvider, out_dir, max_revision: i
             return {"review_note": "复核不通过：" + "；".join(r["message"] for r in failed)}
         step_key = state["task"]["taskType"]
         review = review_payload(step_key, state["draft"], llm)
-        note = render_review_note(review, mechanical_ok=True)
+        note = render_review_note(review, mechanical_ok=True, step_key=step_key)
         if review is not None:
             note = note + f"（消耗 {review.get('tokensOut', 0)} tok）"
         # 语义评审结论并回 judge_summary：不并回去，用户在页面与审计里看不到评审意见
