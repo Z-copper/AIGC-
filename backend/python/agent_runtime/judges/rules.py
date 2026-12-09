@@ -232,6 +232,47 @@ def rule_budget_ceiling(payload: dict) -> JudgeResult:
 _SHOTS_RULES = [rule_shot_duration, rule_one_action, rule_camera_motivation,
                 rule_size_variety, rule_camera_ratio]
 
+
+# ---- 确定性环节的判据：判「算得对不对」，不判文采 ----
+# 这几个环节没有文字产出。以前它们在 RULES_BY_STEP 里没有登记，只能走阶段兜底，
+# 被 _SHOTS_RULES 当成分镜稿检查——时长排布里根本没有 size 字段，
+# rule_size_variety 读到空值就报「连续 3 镜同景别」，两轮打回转人工。
+
+def rule_assets_kinds(payload: dict) -> JudgeResult:
+    """资产登记至少要有角色和场景，否则后面的分镜没东西可挂。"""
+    kinds = {str(a.get("kind") or "") for a in payload.get("assets") or []}
+    missing = [k for k in ("角色", "场景") if k not in kinds]
+    return JudgeResult("assets.kinds", not missing,
+                       "" if not missing else "资产登记缺类别：" + "、".join(missing))
+
+
+def rule_anchor_check_clean(payload: dict) -> JudgeResult:
+    """锚点校验自己报了问题就不该放行——这是它存在的全部意义。"""
+    issues = payload.get("issues") or []
+    msg = "" if not issues else "锚点问题：" + "；".join(
+        f"{i.get('anchor')} {i.get('problem')}" for i in issues[:5])
+    return JudgeResult("anchor.clean", not issues, msg)
+
+
+def rule_timing_total(payload: dict) -> JudgeResult:
+    """单集总时长落在 30-150 秒之外，要么算错了，要么分镜本身有问题。"""
+    total = float(payload.get("totalSec") or 0)
+    ok = 30.0 <= total <= 150.0
+    return JudgeResult("timing.total_sec", ok,
+                       "" if ok else f"总时长 {total:g}s 不在 30-150 秒区间")
+
+
+def rule_judge_no_fail(payload: dict) -> JudgeResult:
+    """分镜判据自查有失败项，说明分镜稿本身没达标。"""
+    failed = int(payload.get("failed") or 0)
+    return JudgeResult("judge.no_failure", failed == 0,
+                       "" if failed == 0 else f"分镜仍有 {failed} 项判据未过")
+
+
+def rule_props_present(payload: dict) -> JudgeResult:
+    items = payload.get("props") or []
+    return JudgeResult("props.present", bool(items), "" if items else "道具账本为空")
+
 # 主索引：按 stepKey 精确挂载
 RULES_BY_STEP: Dict[str, List[Callable[[dict], JudgeResult]]] = {
     "market.topic": [],
@@ -251,6 +292,11 @@ RULES_BY_STEP: Dict[str, List[Callable[[dict], JudgeResult]]] = {
 
     "board.storyboard": _SHOTS_RULES + [rule_anchor_bound],
     "board.revise": _SHOTS_RULES,
+    "board.assets": [rule_assets_kinds],
+    "board.anchor-check": [rule_anchor_check_clean],
+    "board.timing": [rule_timing_total],
+    "board.judge": [rule_judge_no_fail],
+    "board.props": [rule_props_present],
 }
 
 # 兜底：未登记环节按阶段走。保留是为了 media 等非文本环节还能被检查。

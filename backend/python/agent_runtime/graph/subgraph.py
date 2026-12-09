@@ -63,8 +63,10 @@ def build_graph(assembler: Assembler, llm: LlmProvider, out_dir, max_revision: i
         draft = writer.write(state["stage"], task["taskType"], state["revision"],
                             state.get("rules_text", ""), task.get("humanComment", ""),
                             task.get("variables") or {}, task.get("runNo", ""))
-        # P2-4：分镜环节在判据前先过规格引擎，能机械修的绝不进修订回环
-        if state["stage"] == "board":
+        # 规格引擎只服务分镜稿：它补的是镜头规格（景别/锚点/时长/运镜）。
+        # 以前按 stage 判断，BOARD 阶段所有环节都过一遍，结果时长排布、判据、
+        # 道具账本这些产物被塞进 size/anchor 字段，契约对不上，看着像数据串了。
+        if state["stage"] == "board" and task["taskType"] == "board.storyboard":
             draft, fixes = enforce_storyboard_spec(draft)
         return {"draft": draft}
 
