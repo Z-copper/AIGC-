@@ -170,7 +170,8 @@ public class RunService {
                         budgetService.release(run.id(), prepared.reserved());
                         repo.appendEvent(run.id(), prepared.stepId(), EventType.BUDGET_RELEASE.name(),
                                 prepared.taskId(),
-                                AgentDispatcher.fingerprint(prepared.taskId() + "|release|" + prepared.reserved()),
+                                flowFp(prepared.taskId(), EventType.BUDGET_RELEASE.name(),
+                                        prepared.taskId() + "|release|" + prepared.reserved()),
                                 "下单/派发失败，释放预占 " + prepared.reserved());
                     });
                     throw e;
@@ -225,7 +226,7 @@ public class RunService {
             if (outstanding > 0) {
                 budgetService.release(run.id(), outstanding);
                 repo.appendEvent(run.id(), step.id(), EventType.BUDGET_RELEASE.name(), taskId,
-                        AgentDispatcher.fingerprint(taskId + "|recover-release|" + outstanding),
+                        flowFp(taskId, EventType.BUDGET_RELEASE.name(), taskId + "|recover-release|" + outstanding),
                         "上次预占未结算，恢复时释放 " + outstanding + " 积分");
             }
 
@@ -309,7 +310,7 @@ public class RunService {
         int reserved = budgetService.reserve(run.id(), plan.reserve());
         if (reserved > 0) {
             repo.appendEvent(run.id(), step.id(), EventType.BUDGET_RESERVE.name(), taskId,
-                    AgentDispatcher.fingerprint(taskId + "|reserve|" + reserved),
+                    flowFp(taskId, EventType.BUDGET_RESERVE.name(), taskId + "|reserve|" + reserved),
                     "预占 " + reserved + " 积分" + (plan.note().isBlank() ? "" : "（" + plan.note() + "）"));
         }
 
@@ -359,13 +360,15 @@ public class RunService {
         if (settledOk) {
             budgetService.settle(run.id(), p.reserved(), actual);
             repo.appendEvent(run.id(), p.stepId(), EventType.BUDGET_COMMIT.name(), p.taskId(),
-                    AgentDispatcher.fingerprint(p.taskId() + "|commit|" + p.reserved() + "|" + actual),
+                    flowFp(p.taskId(), EventType.BUDGET_COMMIT.name(),
+                            p.taskId() + "|commit|" + p.reserved() + "|" + actual),
                     "实扣 " + actual + " 积分"
                             + (p.reserved() != actual ? "（释放预占差额 " + (p.reserved() - actual) + "）" : ""));
         } else {
             budgetService.release(run.id(), p.reserved());
             repo.appendEvent(run.id(), p.stepId(), EventType.BUDGET_RELEASE.name(), p.taskId(),
-                    AgentDispatcher.fingerprint(p.taskId() + "|release|" + p.reserved()),
+                    flowFp(p.taskId(), EventType.BUDGET_RELEASE.name(),
+                            p.taskId() + "|release|" + p.reserved()),
                     "未成功，释放预占 " + p.reserved());
         }
 
@@ -402,6 +405,21 @@ public class RunService {
 
     private static String blankIfNull(String s) {
         return s == null ? "" : s;
+    }
+
+    /**
+     * 资金流水事件的幂等键。
+     *
+     * 预占/实扣/释放是「动作」，不是「状态」——同一个 task 下可以合法地发生多次
+     * （预占 → 恢复时释放 → 再预占 → 再实扣）。而 wf_event 对
+     * (task_id, event_type, payload_fp) 有唯一约束，用固定 fp 记第二次就会撞约束、
+     * 让整个派发事务回滚，前端表现成「点继续跑没有任何反应」。
+     *
+     * 这里把「该 task 该类型已有几条」拼进 fp，保证每次落一条独立流水；
+     * 状态类事件（DISPATCH/SUCCEED/LLM_USAGE）仍用固定 fp + eventExists 去重，语义不变。
+     */
+    private String flowFp(String taskId, String type, String payload) {
+        return AgentDispatcher.fingerprint(payload + "|n" + repo.countEvents(taskId, type));
     }
 
     /** 一步的媒体计划：预占多少、要不要真下单。非媒体环节只按 DAG 里的定额。 */

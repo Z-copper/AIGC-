@@ -120,6 +120,20 @@ public class RunRepository {
         return n != null && n > 0;
     }
 
+    /**
+     * 该任务该类型事件已有几条。
+     *
+     * 资金流水类事件（预占/实扣/释放）是「动作记录」，同一 task 下可以合法地发生多次
+     * （预占 → 恢复释放 → 再预占 → 再实扣）。wf_event 上 (task_id, event_type, payload_fp)
+     * 有唯一约束，所以这类事件的 fp 必须带上发生序号，否则第二次发生时插入失败，
+     * 整个 prepare/dispatch 事务回滚，表现为「点继续跑没有任何反应」。
+     */
+    public int countEvents(String taskId, String type) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM wf_event WHERE task_id=? AND event_type=?",
+                Integer.class, taskId, type);
+        return n == null ? 0 : n;
+    }
+
     public long appendEvent(long runId, long stepId, String type, String taskId, String fp, String remark) {
         long seq = nextSeq(runId);
         jdbc.update("INSERT INTO wf_event(run_id, step_id, event_type, task_id, payload_fp, seq_no, remark) "
