@@ -69,7 +69,7 @@ export default function Workbench() {
       eyebrow="STAGE · 创作工坊"
       title="创作工作台"
       sub="跑到哪、花了多少、下一步谁来动，一屏看清"
-      active={run.stage}
+      stage={run.stage}
       right={
         <>
           {live ? (

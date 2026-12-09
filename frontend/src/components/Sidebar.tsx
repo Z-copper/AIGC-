@@ -2,10 +2,12 @@ import { NavLink, useParams } from 'react-router-dom'
 import { STAGES } from '../lib/constants'
 
 /** 左侧导航：全局入口 + （在运行内时）四阶段进度。基准是青枫那套「图标导航 + 金色选中」。 */
-export default function Sidebar({ active }: { active?: string }) {
+export default function Sidebar({ active, stage }: { active?: string; stage?: string }) {
   const { runNo } = useParams()
 
-  const stageIndex = STAGES.findIndex((s) => s.key === active)
+  // 进度 ✓ 看的是「运行跑到哪」（stage）；导航高亮看的是「当前页面是谁」（active）。
+  // 创作工坊页只传 stage：进度照走，但阶段项不和「创作工坊」一起亮。
+  const stageIndex = STAGES.findIndex((s) => s.key === (stage ?? active))
 
   return (
     <aside className="sidebar">

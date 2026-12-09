@@ -32,8 +32,10 @@ export function Inspector({ children }: { children: ReactNode }) {
 }
 
 /** 运行页的四阶段栏（配合主区与检查栏，构成三栏） */
-export function StageRail({ active }: { active?: string }) {
-  const idx = STAGES.findIndex((s) => s.key === active)
+export function StageRail({ active, stage }: { active?: string; stage?: string }) {
+  // 当前阶段优先用 stage（运行真实进度）；创作工坊页 active 为空，也能正确点亮当前阶段。
+  const cur = stage ?? active
+  const idx = STAGES.findIndex((s) => s.key === cur)
   return (
     <div className="rail">
       <div className="t-11" style={{ marginBottom: 'var(--s-3)' }}>
@@ -41,16 +43,16 @@ export function StageRail({ active }: { active?: string }) {
       </div>
       {STAGES.map((s, i) => (
         <div key={s.key} className="stage">
-          <span className={`dot ${s.key === active ? 'on' : idx > i ? 'done' : ''}`} />
+          <span className={`dot ${s.key === cur ? 'on' : idx > i ? 'done' : ''}`} />
           <div>
-            <div className="t-13" style={{ color: s.key === active ? 'var(--text)' : 'var(--text-2)' }}>
+            <div className="t-13" style={{ color: s.key === cur ? 'var(--text)' : 'var(--text-2)' }}>
               {s.label}
             </div>
             <div className="t-11">{s.steps} 环节 · {s.gates} 门</div>
           </div>
         </div>
       ))}
-      <div className="meta">当前阶段：{STAGES.find((s) => s.key === active)?.label ?? '—'}</div>
+      <div className="meta">当前阶段：{STAGES.find((s) => s.key === cur)?.label ?? '—'}</div>
     </div>
   )
 }
@@ -58,12 +60,15 @@ export function StageRail({ active }: { active?: string }) {
 /**
  * 页面外壳：左侧导航 + 主区（标题区 + 内容）。
  * 运行内的页面额外加「四阶段栏 + 右检查栏」，不换骨架、不换主题。
+ * active：侧边栏高亮的导航项（阶段页传自己的阶段 key）。
+ * stage：运行当前所处阶段（创作工坊等总览页只传它，进度照走、阶段项不亮）。
  */
 export default function PageShell({
   title,
   eyebrow,
   sub,
   active,
+  stage,
   right,
   inspector,
   children,
@@ -72,19 +77,20 @@ export default function PageShell({
   eyebrow?: string
   sub?: string
   active?: string
+  stage?: string
   right?: ReactNode
   inspector?: ReactNode
   children: ReactNode
 }) {
-  const inRun = Boolean(active)
+  const inRun = Boolean(active || stage)
   return (
     <div className="app">
-      <Sidebar active={active} />
+      <Sidebar active={active} stage={stage} />
       <main className="main">
         <PageHead eyebrow={eyebrow} title={title} sub={sub} actions={right} />
         {inRun ? (
           <div className={`body ${inspector ? '' : 'no-inspect'}`}>
-            <StageRail active={active} />
+            <StageRail active={active} stage={stage} />
             <div style={{ minWidth: 0 }}>{children}</div>
             {inspector ? <Inspector>{inspector}</Inspector> : null}
           </div>
