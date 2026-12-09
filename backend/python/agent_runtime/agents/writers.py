@@ -29,6 +29,9 @@ from agents.videogen import build as build_videos
 from agents.videogen import enabled as videos_enabled
 from agents.editor import STEPS as EDIT_STEPS
 from agents.editor import build as build_edit
+from agents.audiogen import STEPS as AUDIO_STEPS
+from agents.audiogen import build as build_audio
+from agents.audiogen import enabled as audio_enabled
 from agents.stage_agent import ContractViolation, PromptLibrary, StageAgent
 from judges.rules import _clauses
 from providers.llm import LlmError, LlmProvider
@@ -142,6 +145,18 @@ class MockWriter:
               human_comment: str, variables: Dict[str, str] | None = None,
               run_no: str = "") -> Dict[str, Any]:
         variables = variables or {}
+
+        # 配音：默认只出清单（deterministic 分支会接住），打开 real 才真合成
+        if task_type in AUDIO_STEPS and audio_enabled():
+            payload = build_audio(task_type, self.out_dir, run_no, revision_no, variables)
+            payload["_meta"] = {
+                "stage": stage, "stepKey": task_type, "revisionNo": revision_no,
+                "engine": "dreamina-tts", "rulesApplied": 0,
+                "humanComment": human_comment or "", "llmModel": "none",
+                "provider": payload.get("provider"), "model": payload.get("model"),
+                "estimatedCredits": payload.get("estimatedCredits"),
+            }
+            return payload
 
         # 确定性环节：算出来的，不调模型。以前它们落到通用占位（一律返回分镜镜头），
         # 产物结构完全不对，下游读不懂。

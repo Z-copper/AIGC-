@@ -78,7 +78,7 @@ class TestVoiceoverPlan(unittest.TestCase):
 
 
 class TestIdentityHonesty(unittest.TestCase):
-    """没有人脸比对就必须说没有，不能返回「已核对一致」。"""
+    """比对能力有限就必须说清是什么比对，不能冒充人脸识别。"""
 
     def test_missing_render_raises(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -86,7 +86,7 @@ class TestIdentityHonesty(unittest.TestCase):
             with self.assertRaises(deterministic.MissingUpstream):
                 deterministic.media_identity(Path(tmp), "R-T", "", {})
 
-    def test_reports_not_wired_and_missing_files(self):
+    def test_declares_check_kind_and_missing_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             run = Path(tmp) / "R-T"
             (run / "shots").mkdir(parents=True)
@@ -95,9 +95,51 @@ class TestIdentityHonesty(unittest.TestCase):
             }, ensure_ascii=False), encoding="utf-8")
 
             out = deterministic.media_identity(Path(tmp), "R-T", "", {})
-            self.assertEqual(out["identityCheck"], "not-wired")
-            self.assertEqual(out["drifted"], [], "没有比对能力时不能凭空给出漂移清单")
+            self.assertEqual(out["identityCheck"], "dhash-frame", "必须声明用的是 dHash 而非人脸识别")
             self.assertEqual(out["missing"], [1], "文件不存在要如实报出来")
+            self.assertEqual(out["drifted"], [], "算不出指纹时不能凭空给漂移")
+
+
+class TestDhash(unittest.TestCase):
+    """dHash 是纯本地计算：用真实定妆图验证它能算出指纹且同图距离为 0。"""
+
+    SAMPLE = Path("E:/AIGC漫剧自动化/.artifacts/R-IMG-HTTP/cast/@CHR-01_FRONT.png")
+
+    def test_same_image_distance_zero(self):
+        if not self.SAMPLE.exists():
+            self.skipTest("样本图不存在（离线环境）")
+        a = deterministic._first_frame_dhash(self.SAMPLE)
+        self.assertIsNotNone(a, "ffmpeg 可用时应算出指纹")
+        self.assertEqual(deterministic._hamming(a, a), 0)
+
+    def test_hamming_counts_bits(self):
+        self.assertEqual(deterministic._hamming(0b1010, 0b0011), 2)
+
+
+class TestRefImageViews(unittest.TestCase):
+    """三视图顺序：正面必须排第一，侧/背要拿它当参考图。"""
+
+    def test_front_first_even_if_env_lists_back_first(self):
+        old = __import__("os").environ.get("JIMENG_REFIMAGE_VIEWS")
+        try:
+            __import__("os").environ["JIMENG_REFIMAGE_VIEWS"] = "BACK,FRONT,SIDE"
+            self.assertEqual(imagegen._cfg()["views"], ["FRONT", "BACK", "SIDE"])
+        finally:
+            if old is None:
+                __import__("os").environ.pop("JIMENG_REFIMAGE_VIEWS", None)
+            else:
+                __import__("os").environ["JIMENG_REFIMAGE_VIEWS"] = old
+
+    def test_invalid_view_falls_back_to_front(self):
+        old = __import__("os").environ.get("JIMENG_REFIMAGE_VIEWS")
+        try:
+            __import__("os").environ["JIMENG_REFIMAGE_VIEWS"] = "UP,SIDE"
+            self.assertEqual(imagegen._cfg()["views"], ["SIDE"])
+        finally:
+            if old is None:
+                __import__("os").environ.pop("JIMENG_REFIMAGE_VIEWS", None)
+            else:
+                __import__("os").environ["JIMENG_REFIMAGE_VIEWS"] = old
 
 
 class TestEditorInputs(unittest.TestCase):

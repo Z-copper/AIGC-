@@ -34,12 +34,19 @@ DEFAULT_STYLE = "厚涂质感，冷色环境光，竖屏构图，单集统一画
 
 
 def _cfg() -> Dict[str, Any]:
+    raw = (os.environ.get("JIMENG_REFIMAGE_VIEWS") or "FRONT").replace("，", ",")
+    views = [v.strip().upper() for v in raw.split(",") if v.strip()]
+    views = [v for v in dict.fromkeys(views) if v in ("FRONT", "SIDE", "BACK")] or ["FRONT"]
+    if "FRONT" in views:  # 正面必须先出，侧/背要拿它当参考
+        views.remove("FRONT")
+        views.insert(0, "FRONT")
     return {
         "mode": (os.environ.get("JIMENG_IMAGE_MODE") or "mock").strip().lower(),
         "bin": os.environ.get("JIMENG_CANVAS_BIN") or DEFAULT_BIN,
         "canvas_id": (os.environ.get("JIMENG_CANVAS_ID") or "").strip(),
         "model": os.environ.get("JIMENG_IMAGE_MODEL") or DEFAULT_MODEL,
         "max_chars": int(os.environ.get("JIMENG_IMAGE_MAX_CHARS") or 2),
+        "views": views,
         "resolution": os.environ.get("JIMENG_IMAGE_RESOLUTION") or "2K",
         "ratio": os.environ.get("JIMENG_IMAGE_RATIO") or "9:16",
         "timeout": int(os.environ.get("JIMENG_IMAGE_TIMEOUT") or 360),
@@ -140,42 +147,53 @@ def _canvas_id() -> str:
     return pid
 
 
-def portrait_prompt(name: str, look: str, age: str, style: str) -> str:
-    """定妆照提示词。
+def portrait_prompt(name: str, look: str, age: str, style: str, view: str = "FRONT") -> str:
+    """定妆照提示词。view 决定朝向，其它部分逐字一致，保证三张是同一套写法。
 
     写法规矩（跟 shots/video-prompt.md 同一套）：只写拍得到的东西，不写比喻、不写
     「不要崩坏」这类否定句；朝向、光线、景别都写死，避免每张脸不一样。
     """
+    pose = {
+        "FRONT": "身体正面朝向镜头，脸部清晰、五官完整、双眼看向镜头，双手自然垂在身侧，表情平静。",
+        "SIDE": "身体侧面朝向镜头，呈右侧身，只看得到一侧脸的轮廓与耳侧，视线平视前方，双手自然垂在身侧。",
+        "BACK": "背对镜头站立，只看到后脑、发型与肩背背影，双臂自然垂在身侧。",
+    }.get(view, "身体正面朝向镜头，脸部清晰可见。")
+
     return (
-        "角色定妆照，全身到膝盖以上的竖构图，人物站在画面中央，身体正面朝向镜头，"
-        "脸部清晰、五官完整、双眼看向镜头。"
+        "角色定妆照，全身到膝盖以上的竖构图，人物站在画面中央。"
+        f"{pose}"
         f"{name}，{age}，{look}。"
-        "双手自然垂在身侧，表情平静。"
         f"纯深灰背景，正面柔和主光加一侧轮廓光勾出肩线与发丝，浅景深，{style}。"
         "画面里只有这一个人。"
     )
 
 
 def _render_one(cfg: Dict[str, Any], canvas_id: str, prompt: str, title: str,
-                out_path: Path) -> str:
+                out_path: Path, ref_resource: str = "") -> str:
     """出一张图并下到 out_path，返回 resourceId。
+
+    ref_resource 给了就走图生图（i2i）挂参考：侧/背三视图靠正面图锁同一个人。
+    不给就是纯文生图（t2i）。
 
     分两步而不是一次 `create --run`：实测 create 带 --run 时回执里没有 items
     （资源挂在 node 下），而 `node run` 的回执稳定带 items[0].resources[0]。
     两步走也更好排障：建节点失败和生成失败是两回事。
     """
-    created = _cli([
+    args = [
         "node", "create", "image",
         "--project-id", canvas_id,
-        "--mode", "t2i",
+        "--mode", "i2i" if ref_resource else "t2i",
         "--model", cfg["model"],
         "--ratio", cfg["ratio"],
         "--resolution", cfg["resolution"],
         "--count", "1",
         "--prompt", prompt,
         "--title", title,
-        "--non-interactive", "--format", "json",
-    ], timeout=cfg["timeout"])
+    ]
+    if ref_resource:
+        args += ["--ref", f"res:{ref_resource}"]
+    args += ["--non-interactive", "--format", "json"]
+    created = _cli(args, timeout=cfg["timeout"])
 
     node_id = (created.get("node") or {}).get("nodeId") or ""
     if not node_id:
@@ -235,29 +253,40 @@ def build_refimage(out_dir, run_no: str, revision_no: int,
         name = _clip(c.get("name"), 20) or "无名"
         look = _clip(c.get("look"), 200) or "普通衣着"
         age = _clip(c.get("ageBand"), 16) or "青年"
-        prompt = portrait_prompt(name, look, age, style)
 
-        rel = f"cast/{anchor}_FRONT.png"
-        path = Path(out_dir) / run_no / rel
-        side = path.with_suffix(".json")
+        # 正面先出，侧/背拿它当参考图，这样三张锁的是同一个人。
+        # 要出几张由 JIMENG_REFIMAGE_VIEWS 决定，缺省只出正面（一张 3 积分）。
+        views: Dict[str, str] = {}
+        front_rid = ""
+        for view in cfg["views"]:
+            prompt = portrait_prompt(name, look, age, style, view)
+            rel = f"cast/{anchor}_{view}.png"
+            path = Path(out_dir) / run_no / rel
+            side = path.with_suffix(".json")
 
-        # 幂等：同一运行重跑时，已经出好的图直接复用，不重复扣积分。
-        # 这也是环节 FAILED 后自动重试不会重复花钱的保证。
-        if path.exists() and path.stat().st_size > 0 and side.exists():
-            rid = (json.loads(side.read_text(encoding="utf-8")) or {}).get("resourceId", "")
-            reused = True
-        else:
-            rid = _render_one(cfg, canvas_id, prompt, f"{anchor} {name} 定妆照", path)
-            spent += 3  # 实测 2K 单张 3 积分；真实扣费以 CLI 回执为准
-            reused = False
-            try:
-                side.parent.mkdir(parents=True, exist_ok=True)
-                side.write_text(json.dumps({
-                    "resourceId": rid, "anchor": anchor, "view": "FRONT",
-                    "model": cfg["model"], "canvasId": canvas_id, "prompt": prompt,
-                }, ensure_ascii=False, indent=2), encoding="utf-8")
-            except Exception:
-                pass
+            # 幂等：同一运行重跑时，已经出好的图直接复用，不重复扣积分。
+            # 这也是环节 FAILED 后自动重试不会重复花钱的保证。
+            if path.exists() and path.stat().st_size > 0 and side.exists():
+                rid = (json.loads(side.read_text(encoding="utf-8")) or {}).get("resourceId", "")
+                reused = True
+            else:
+                rid = _render_one(cfg, canvas_id, prompt, f"{anchor} {name} {view}",
+                                  path, ref_resource=front_rid if view != "FRONT" else "")
+                spent += 3  # 实测 2K 单张 3 积分；真实扣费以 CLI 回执为准
+                reused = False
+                try:
+                    side.parent.mkdir(parents=True, exist_ok=True)
+                    side.write_text(json.dumps({
+                        "resourceId": rid, "anchor": anchor, "view": view,
+                        "refResource": front_rid if view != "FRONT" else "",
+                        "model": cfg["model"], "canvasId": canvas_id, "prompt": prompt,
+                    }, ensure_ascii=False, indent=2), encoding="utf-8")
+                except Exception:
+                    pass
+
+            views[view] = f"/artifacts/{run_no}/{rel}"
+            if view == "FRONT":
+                front_rid = rid
 
         out.append({
             "anchor": anchor,
@@ -266,9 +295,9 @@ def build_refimage(out_dir, run_no: str, revision_no: int,
             "look": look,
             "ageBand": age,
             "locked": [str(x) for x in (c.get("locked") or [])][:8],
-            "views": {"FRONT": f"/artifacts/{run_no}/{rel}"},
-            "resourceId": rid,
-            "reused": reused,
+            "views": views,
+            "resourceId": front_rid,   # 正面图是下游引用（首帧、出片）的主锚点
+            "reused": False,
         })
 
     return {

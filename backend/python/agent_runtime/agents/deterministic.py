@@ -19,9 +19,12 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
+import subprocess
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 STEPS = {
     "board.assets",
@@ -444,39 +447,103 @@ def media_sample_check(out_dir: Path, run_no: str, upstream: str,
     }
 
 
+def _first_frame_dhash(path: Path, w: int = 9, h: int = 8) -> Optional[int]:
+    """抽第一帧做 64 位 dHash。
+
+    没有装人脸库也能算：用 ffmpeg 把首帧缩成 9x8 灰度再比相邻像素，
+    得到的是「整幅画面的感知指纹」。它不是人脸识别——同一张脸换了背景/
+    机位也会变——但对「同一镜位反复出、画面跑没跑」是真有信号的。
+    能力边界写在产物里，不假装是人脸比对。
+    """
+    ffmpeg = os.environ.get("FFMPEG") or shutil.which("ffmpeg")
+    if not ffmpeg or not Path(path).exists():
+        return None
+    try:
+        proc = subprocess.run(
+            [ffmpeg, "-v", "error", "-i", str(path),
+             "-vf", f"select=eq(n\\,0),scale={w}:{h},format=gray",
+             "-frames:v", "1", "-f", "rawvideo", "-"],
+            capture_output=True, timeout=120)
+        raw = proc.stdout or b""
+        if len(raw) < w * h:
+            return None
+        bits = 0
+        for row in range(h):
+            base = row * w
+            for col in range(w - 1):
+                bits <<= 1
+                if raw[base + col] > raw[base + col + 1]:
+                    bits |= 1
+        return bits
+    except Exception:
+        return None
+
+
+def _hamming(a: int, b: int) -> int:
+    return bin(a ^ b).count("1")
+
+
 def media_identity(out_dir: Path, run_no: str, upstream: str,
                    variables: Dict[str, str]) -> Dict[str, Any]:
-    """逐镜身份校验：结构层面能查的先查，人脸比对待接入。
+    """逐镜身份校验：结构校验 + 首帧 dHash 距离。
 
-    比值（同一张脸在多个镜头里差多少）需要人脸模型，本地没有就明确写
-    not-wired，并把结构校验做扎实——否则下游会以为「已核对过一致性」。
+    dHash 只能回答「画面像不像」，回答不了「是不是同一张脸」——后者要人脸库。
+    所以：
+      - 结构（文件在不在、时长对不对）必须过；
+      - 指纹距离给出 drifted 清单，阈值可用 JIMENG_IDENTITY_MAX_DIST 调（默认 16）；
+      - identityCheck 写成 dhash-frame，让人一眼知道这不是人脸识别。
     """
     clips = _check_clips(out_dir, run_no, upstream, "media.render")
     if not clips:
         raise MissingUpstream("没有全量出片产物（media.render）")
 
-    items = []
+    try:
+        max_dist = int(os.environ.get("JIMENG_IDENTITY_MAX_DIST") or 16)
+    except ValueError:
+        max_dist = 16
+
+    items: List[Dict[str, Any]] = []
+    base_hash: Optional[int] = None
+    drifted: List[int] = []
+
     for c in clips:
+        no = int(c.get("shotNo") or 0)
         url = str(c.get("url") or "")
         rel = url.split("/artifacts/", 1)[-1] if "/artifacts/" in url else url.lstrip("/")
-        exists = (Path(out_dir) / rel).exists()
-        planned = float(c.get("durationSec") or 0)
+        path = Path(out_dir) / rel
+        exists = path.exists()
+
+        digest = _first_frame_dhash(path) if exists else None
+        if digest is not None and base_hash is None:
+            base_hash = digest
+        dist = _hamming(base_hash, digest) if (digest is not None and base_hash is not None) else None
+        if dist is not None and dist > max_dist:
+            drifted.append(no)
+
         items.append({
-            "shotNo": int(c.get("shotNo") or 0),
+            "shotNo": no,
             "exists": exists,
-            "plannedSec": planned,
-            "identity": "not-wired",
-            "verdict": "结构通过" if exists else "文件缺失",
+            "plannedSec": float(c.get("durationSec") or 0),
+            "dhash": f"{digest:016x}" if digest is not None else "",
+            "distance": dist,
+            "verdict": ("文件缺失" if not exists
+                        else ("指纹不可算" if digest is None
+                              else ("偏离基准" if (dist or 0) > max_dist else "接近基准"))),
         })
 
     missing = [i["shotNo"] for i in items if not i["exists"]]
+    computable = [i for i in items if i["distance"] is not None]
     return {
         "items": items,
         "shotCount": len(items),
         "missing": missing,
-        "drifted": [],
-        "identityCheck": "not-wired",
-        "note": "人脸比对未接入：drifted 恒为空，重出环节请人工指定漂移镜头",
+        "drifted": drifted,
+        "identityCheck": "dhash-frame",
+        "maxDistance": max_dist,
+        "avgDistance": (round(sum(i["distance"] for i in computable) / len(computable), 1)
+                        if computable else None),
+        "note": ("首帧 dHash 比对：只能反映画面整体相似度，不能替代人脸识别；"
+                 "阈值可用 JIMENG_IDENTITY_MAX_DIST 调"),
     }
 
 

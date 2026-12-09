@@ -59,6 +59,8 @@ def _cfg() -> Dict[str, Any]:
         "ratio": os.environ.get("JIMENG_IMAGE_RATIO") or "9:16",
         "resolution": os.environ.get("JIMENG_VIDEO_RESOLUTION") or "720p",
         "timeout": int(os.environ.get("JIMENG_VIDEO_TIMEOUT") or 420),
+        # 首帧链：该镜已有首帧图就当首帧用，人脸锁得更死；none 则退回纯文生视频
+        "chain": (os.environ.get("JIMENG_CHAIN") or "firstframe").strip().lower(),
         "style": os.environ.get("JIMENG_STYLE_NOTE")
         or "真人写实，电影质感，冷色环境光，浅景深，画面颗粒细腻",
     }
@@ -100,12 +102,16 @@ def shot_prompt(shot: Dict[str, Any], scene: str, cast: List[Dict[str, Any]],
 
 
 def _render_one(cfg: Dict[str, Any], canvas_id: str, prompt: str, title: str,
-                seconds: int, out_path: Path) -> Dict[str, Any]:
-    """出一段视频并下到 out_path。返回 {resourceId, credit}。"""
-    created = _cli([
+                seconds: int, out_path: Path, ref_resource: str = "") -> Dict[str, Any]:
+    """出一段视频并下到 out_path。返回 {resourceId, credit}。
+
+    ref_resource 给了就走首帧模式：画面从这一帧开始，人物的脸被钉住；
+    不给就是纯文生视频（人物只靠提示词白描，容易漂）。
+    """
+    args = [
         "node", "create", "video",
         "--project-id", canvas_id,
-        "--mode", "t2v",
+        "--mode", "first_last_frame" if ref_resource else "t2v",
         "--model", cfg["model"],
         "--ratio", cfg["ratio"],
         "--resolution", cfg["resolution"],
@@ -113,8 +119,11 @@ def _render_one(cfg: Dict[str, Any], canvas_id: str, prompt: str, title: str,
         "--count", "1",
         "--prompt", prompt,
         "--title", title,
-        "--non-interactive", "--format", "json",
-    ], timeout=120)
+    ]
+    if ref_resource:
+        args += ["--ref", f"res:{ref_resource}"]
+    args += ["--non-interactive", "--format", "json"]
+    created = _cli(args, timeout=120)
 
     node_id = (created.get("node") or {}).get("nodeId") or ""
     if not node_id:
@@ -166,6 +175,21 @@ def _select(step_key: str, shots: List[Dict[str, Any]], limit: int,
     return shots[:limit]
 
 
+def _chain_ref(cfg: Dict[str, Any], out_root: Path, run_no: str, shot_no: int) -> str:
+    """取这一镜的首帧图资源，用作视频首帧；没有就返回空串（退回 t2v）。
+
+    首帧图是 board.firstframe 出的，侧车 json 里存了 resourceId。
+    没有首帧图不是错误——只是脸会更容易漂，所以返回空让上层如实记 firstFrame=none。
+    """
+    side = out_root / run_no / "boards" / "firstframe" / f"S{shot_no:02d}.json"
+    if not side.exists():
+        return ""
+    try:
+        return str((json.loads(side.read_text(encoding="utf-8")) or {}).get("resourceId") or "")
+    except Exception:
+        return ""
+
+
 def build(step_key: str, out_dir, run_no: str, revision_no: int,
           variables: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     """出一个出片环节的产物。"""
@@ -191,15 +215,18 @@ def build(step_key: str, out_dir, run_no: str, revision_no: int,
         if path.exists() and path.stat().st_size > 0 and side.exists():
             meta = json.loads(side.read_text(encoding="utf-8")) or {}
             rid, credit, reused = meta.get("resourceId", ""), 0, True
+            chain_ref = meta.get("refResource", "")
         else:
+            chain_ref = _chain_ref(cfg, out_root, run_no, no) if cfg["chain"] == "firstframe" else ""
             got = _render_one(cfg, canvas_id, prompt, f"S{no:02d} {shot.get('action', '')[:10]}",
-                              seconds, path)
+                              seconds, path, ref_resource=chain_ref)
             rid, credit, reused = got["resourceId"], got["credit"], False
             spent += credit
             try:
                 side.write_text(json.dumps({
                     "resourceId": rid, "shotNo": no, "seconds": seconds,
-                    "model": cfg["model"], "canvasId": canvas_id, "prompt": prompt,
+                    "model": cfg["model"], "canvasId": canvas_id,
+                    "refResource": chain_ref, "prompt": prompt,
                 }, ensure_ascii=False, indent=2), encoding="utf-8")
             except Exception:
                 pass
@@ -214,6 +241,7 @@ def build(step_key: str, out_dir, run_no: str, revision_no: int,
             "action": _clip(shot.get("action"), 80),
             "resourceId": rid,
             "reused": reused,
+            "firstFrame": "image" if chain_ref else "none",
         })
 
     return {

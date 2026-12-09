@@ -315,22 +315,43 @@ def rule_clips_present(payload: dict) -> JudgeResult:
 
 
 def rule_voiceover_honest(payload: dict) -> JudgeResult:
-    """配音清单可以有 0 条（全片没台词），但必须如实标注 TTS 未接入。"""
+    """配音有两态：只出清单（not-wired）或真合成（dreamina-tts），不许含糊。"""
     if "voiceoverItems" not in payload:
         return JudgeResult("audio.items", False, "没有配音清单字段")
-    if payload.get("tts") == "not-wired" and payload.get("note"):
-        return JudgeResult("audio.status", True, "", severity="WARN")
-    pending = [i for i in (payload.get("voiceoverItems") or []) if i.get("status") != "待配音"]
-    return JudgeResult("audio.status", not pending,
-                       "" if not pending else "有配音项状态不明确")
+
+    tts = payload.get("tts")
+    items = payload.get("voiceoverItems") or []
+
+    if tts == "dreamina-tts":
+        bad = [i.get("sceneNo") for i in items
+               if i.get("status") != "已配音" or not _artifact_url_ok(i.get("audioUrl"))]
+        return JudgeResult("audio.synth", not bad,
+                           "" if not bad else f"有已合成项缺音频地址：{bad[:3]}")
+    if tts == "not-wired":
+        pending = [i for i in items if i.get("status") != "待配音"]
+        return JudgeResult("audio.plan", not pending,
+                           "" if not pending else "未接 TTS 却把配音项标成已完成")
+    if tts == "nothing-to-say":
+        return JudgeResult("audio.empty", True, "全片无台词")
+    return JudgeResult("audio.status", False, f"配音状态不明确：{tts}")
 
 
 def rule_identity_honest(payload: dict) -> JudgeResult:
     """没有比对能力时可以不过，但不能编一份「已核对一致」。"""
-    if not payload.get("identityCheck"):
-        return JudgeResult("identity.declared", False, "没有声明是否接入比对能力")
-    if payload.get("identityCheck") == "not-wired" and payload.get("drifted"):
+    kind = payload.get("identityCheck")
+    if not kind:
+        return JudgeResult("identity.declared", False, "没有声明比对方式")
+    if kind == "not-wired" and payload.get("drifted"):
         return JudgeResult("identity.no_fake", False, "未接入比对却给出了漂移清单")
+
+    if kind == "dhash-frame":
+        if payload.get("maxDistance") in (None, ""):
+            return JudgeResult("identity.threshold", False, "dHash 比对没有给出阈值")
+        known = {i.get("shotNo") for i in (payload.get("items") or [])}
+        stray = [d for d in (payload.get("drifted") or []) if d not in known]
+        if stray:
+            return JudgeResult("identity.drift_refs", False, f"漂移镜号不在本批里：{stray[:5]}")
+
     missing = payload.get("missing") or []
     return JudgeResult("identity.files", not missing,
                        "" if not missing else f"缺文件：{missing[:5]}")

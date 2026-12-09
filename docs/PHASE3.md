@@ -1,60 +1,71 @@
 # 第三期：接真实出图出片
 
-> 状态：**代码完成，仅图片真跑通**。视频/配音/人脸比对已接线，未真跑（余额不足、能力未接）。
+> 状态：**代码全部接线完成（34/34 环节无占位兜底）**。真跑过的只有图片与本地合成；视频与 TTS 代码就绪、未真跑。
 
 ## 已经接通的
 
 | 环节 | 实现 | 引擎 | 真跑过 | 成本 |
 |---|---|---|---|---|
-| `board.refimage` 角色定妆照 | `agents/imagegen.py` | 即梦 CLI（创作画布） | ✅ 2 张 | 3 积分/张（2K） |
+| `board.refimage` 角色定妆照 | `agents/imagegen.py` | 即梦 CLI（创作画布） | ✅ 2 张正面 | 3 积分/张（2K） |
+| `board.refimage` 侧/背三视图 | 同上（`i2i` 挂正面图作参考） | 同上 | ❌ | 3 积分/张 |
 | `board.firstframe` 镜头首帧图 | 同上 | 同上 | ❌ | 3 积分/张 |
 | `media.sample` 样片 | `agents/videogen.py` | 同上（Seedance 1.0 Fast） | ❌ | 2 积分/秒（5 秒=10） |
-| `media.render` 全量出片 | 同上 | 同上 | ❌ | 同上 |
-| `media.redo` 漂移重出 | 同上 | 同上 | ❌ | 同上 |
+| `media.render` 全量出片 | 同上（默认吃首帧图走首帧模式） | 同上 | ❌ | 同上 |
+| `media.redo` 漂移重出 | 同上（按 `drifted` 或 `variables.driftShots`） | 同上 | ❌ | 同上 |
+| `media.audio` 配音 | `agents/audiogen.py`（默认只出清单） | 即梦 TTS（seedtts3） | ✅ 清单 13 条 | 按字计费 |
 | `media.edit` 剪辑合成 | `agents/editor.py` | 本地 ffmpeg | ✅ 3 段拼 15 秒 | 0 |
 | `media.final` 成片校验 | 同上 | 同上 | ✅ | 0 |
-| `media.audio` 配音清单 | `agents/deterministic.py` | 纯计算 | ✅ 13 条 | 0 |
-| `media.sample-check` 样片检查 | 同上 | 纯计算（结构） | ❌ | 0 |
-| `media.identity` 逐镜身份比对 | 同上 | **仅结构，人脸比对未接** | ❌ | 0 |
+| `media.sample-check` 样片检查 | `agents/deterministic.py` | 纯计算（结构） | ❌ | 0 |
+| `media.identity` 逐镜身份比对 | 同上（首帧 dHash） | 纯计算（ffmpeg） | ✅ 真视频 3 段 | 0 |
 
 ## 开关（都在 `launchers/svc-agent.bat`）
 
 ```bat
-set JIMENG_IMAGE_MODE=real        REM mock 则不联网、不出图，回落占位
-set JIMENG_IMAGE_MAX_CHARS=2      REM 每次最多出几张定妆照（3 积分/张）
-set JIMENG_VIDEO_MODE=mock        REM 视频默认关，改 real 才出片（2 积分/秒）
-set JIMENG_VIDEO_MAX_SHOTS=3      REM 单轮最多出几镜
+set JIMENG_IMAGE_MODE=real          REM mock 则不联网、不出图，回落占位
+set JIMENG_IMAGE_MAX_CHARS=2        REM 每次最多出几个角色（每张 3 积分）
+set JIMENG_REFIMAGE_VIEWS=FRONT     REM FRONT / FRONT,SIDE,BACK —— 三视图要显式打开
+set JIMENG_VIDEO_MODE=mock          REM 视频默认关，改 real 才出片（2 积分/秒）
+set JIMENG_VIDEO_MAX_SHOTS=3        REM 单轮最多出几镜
+set JIMENG_CHAIN=firstframe         REM 有首帧图就用首帧模式锁脸；none 退回纯文生视频
+set JIMENG_AUDIO_MODE=plan          REM plan=只出配音清单；real=逐条合成
+set JIMENG_TTS_VOICE=               REM 不填则按模型取第一个可用音色
+set JIMENG_IDENTITY_MAX_DIST=16     REM dHash 漂移阈值（越大越宽松）
 ```
 
-两个 `_MODE` 缺省都是 `mock`；**不显式打开就不会花钱**。幂等侧车（`*.json` 记 resourceId）保证同 runNo 重跑不重复扣费。
+`_MODE` 缺省全是 mock / plan；**不显式打开就不会花钱**。幂等侧车（`*.json` 记 resourceId）保证同 runNo 重跑不重复扣费。
 
 ## 能力边界（实测出来的，别再猜）
 
 1. **非会员**：短剧画布（`jimeng-novel`）所有视频模型都要求会员；只有创作画布（`dreamina-canvas`）的 `seedance_pro_fast`（Seedance 1.0 Fast）能跑。
-2. **t2v 不收参考图**（`materials max=0`），`first_last_frame` 只收 1 张首帧。所以人物一致性靠提示词外观白描，不靠参考图。
+2. **t2v 不收参考图**（`materials max=0`），`first_last_frame` 只收 1 张首帧。所以要么纯提示词，要么首帧模式，没有「多参考图」这条路。
 3. **时长只有 5 / 10 秒两档**（`duration_ms` 5000–10000 step 1000）。分镜写 4 秒会被就近拉到 5 秒。
-4. **视频无音轨**：1.0 Fast 不出声，配音要另接 TTS（`media.audio` 目前只出清单）。
-5. **人脸比对未接入**：`media.identity` 只做结构校验，`drifted` 恒为空，重出需人工指定 `variables.driftShots`。
+4. **视频无音轨**：1.0 Fast 不出声，配音走 TTS 另接。
+5. **身份比对是 dHash，不是人脸识别**：能反映「画面整体像不像」（实测三段不同场景距离 34–38，同图 0），回答不了「是不是同一张脸」。真要人脸，得装本地人脸库或接云端。
 6. **水印**：左下/右下「AI生成」「即梦AI」是平台合规标识，不裁不抹。
 
 ## 落位约定
 
 ```
-.artifacts/<runNo>/cast/<ANCHOR>_FRONT.png      定妆照
-.artifacts/<runNo>/boards/firstframe/S01.png    首帧图
-.artifacts/<runNo>/shots/S01.mp4                片段
-.artifacts/<runNo>/episode/E01.mp4              成片
+.artifacts/<runNo>/cast/<ANCHOR>_<VIEW>.png      定妆照（FRONT/SIDE/BACK）
+.artifacts/<runNo>/boards/firstframe/S01.png     首帧图
+.artifacts/<runNo>/shots/S01.mp4                 片段
+.artifacts/<runNo>/audio/S01_B01.mp3             配音
+.artifacts/<runNo>/episode/E01.mp4               成片
 ```
 
 payload 一律返回 `/artifacts/...` 相对地址，控制面 `WebConfig` 直出、前端 `isRealImage` 认账；`mock://` 一律当没有图。
 
 ## 判据
 
-这 10 个环节都挂了**自己的**判据（`judges/rules.py`），不再走阶段兜底——否则分镜规则会拿去判视频产物，时长/景别对不上就误杀。其中 `media.audio` 和 `media.identity` 有「不许假装」的硬约束：声明 `not-wired` 时可以过，但编造漂移清单或伪造配音状态会被打回。
+这 10 个环节都挂了**自己的**判据（`judges/rules.py`），不再走阶段兜底——否则分镜规则会拿去判视频产物，时长/景别对不上就误杀。其中三条是「不许假装」的硬约束：
+
+- `media.audio`：`plan` 模式可以过，但把配音项标成「已配音」会被打回；`real` 模式必须有 `audioUrl`
+- `media.identity`：必须声明比对方式；`dhash-frame` 必须给阈值，漂移镜号不能凭空出现
+- `board.refimage`：每个角色的 views 必须是真图或显式 mock
 
 ## 还没做
 
-- 三视图 SIDE/BACK（3 积分/人/张）
-- TTS：选音色、按字计费、字幕对齐
-- 人脸比对：本地模型或云端接口
-- 首帧图 → 视频的首帧模式串起来（`first_last_frame` 已验证可传 1 张图，但还没串进 `media.render`）
+- 真跑一次全链路（出图 → 首帧 → 出片 → 比对 → 重出 → 合成 → 对账）
+- 人脸识别（当前只有画面级 dHash）
+- 字幕（`media.edit` 目前不带字幕轨，参数已留 `subtitles: none`）
+
