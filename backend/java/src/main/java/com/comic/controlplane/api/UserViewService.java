@@ -141,6 +141,61 @@ public class UserViewService {
         return out;
     }
 
+    /**
+     * 市场分析读模型。五个产物各自独立取，跑到哪块亮哪块：
+     *   - topic：选题拆解 + 自定义题材的市面映射（subgenreMatch/marketKeywords）
+     *   - trend：题材趋势
+     *   - competitor：对标拆解
+     *   - positioning：定位建议
+     *   - report：报告结论（带 GATE 的环节）
+     * 全缺时 live=false。这是市场页的真数据来源，前端不再用写死段落。
+     */
+    public Map<String, Object> market(String runNo) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("runNo", runNo);
+
+        readTopic(runNo, out);
+        readNode(runNo, "market.trend", "trend", out);
+        readNode(runNo, "market.competitor", "competitor", out);
+        readNode(runNo, "market.positioning", "positioning", out);
+        readNode(runNo, "market.report", "report", out);
+        return out;
+    }
+
+    private void readTopic(String runNo, Map<String, Object> out) {
+        var artifact = castService.readArtifact(runNo, "market.topic");
+        if (artifact.isEmpty()) {
+            return;
+        }
+        JsonNode p = artifact.get();
+        Map<String, Object> topic = new LinkedHashMap<>();
+        topic.put("subgenre", p.path("subgenre").asText());
+        topic.put("coreConflict", p.path("coreConflict").asText());
+        topic.put("protagonist", p.path("protagonist").asText());
+        topic.put("targetReader", p.path("targetReader").asText());
+        topic.put("hookLines", toList(p.path("hookLines")));
+        // 自定义题材才有市面映射；词表内题材这两项是空的
+        topic.put("subgenreMatch", p.path("subgenreMatch").asText(""));
+        topic.put("marketKeywords", toList(p.path("marketKeywords")));
+        out.put("topic", topic);
+    }
+
+    private void readNode(String runNo, String stepKey, String field, Map<String, Object> out) {
+        var artifact = castService.readArtifact(runNo, stepKey);
+        if (artifact.isEmpty()) {
+            return;
+        }
+        out.put(field, artifact.get());
+    }
+
+    private static List<Object> toList(JsonNode arr) {
+        List<Object> list = new ArrayList<>();
+        if (arr.isArray()) {
+            arr.forEach(n -> list.add(n.isTextual() ? n.asText() : n));
+        }
+        return list;
+    }
+
     private static String kindOf(String name) {
         String n = name.toLowerCase();
         if (n.endsWith(".png") || n.endsWith(".jpg") || n.endsWith(".webp")) return "image";

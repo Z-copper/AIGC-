@@ -3,14 +3,20 @@ import { useNavigate } from 'react-router-dom'
 import PageShell from '../components/PageShell'
 import { api } from '../api/client'
 
+const PRESET_GENRES = ['都市奇幻', '悬疑推理', '校园怪谈', '古代言情']
+const CUSTOM_GENRE = '__custom__'
+
 export default function NewTopic() {
   const nav = useNavigate()
   const [topic, setTopic] = useState('深夜便利店')
   const [genre, setGenre] = useState('都市奇幻')
+  const [customGenre, setCustomGenre] = useState('')
   const [eps, setEps] = useState(12)
   const [budget, setBudget] = useState(600)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+
+  const effectiveGenre = genre === CUSTOM_GENRE ? customGenre.trim() : genre
 
   // 粗口径预估：单集约 46 积分，按集数线性估；真实预估来自 media-gateway
   const estimate = Math.round(eps * 46)
@@ -23,7 +29,7 @@ export default function NewTopic() {
       const project = await api.createProject({
         name: topic.trim().slice(0, 24) || '未命名项目',
         topic: topic.trim(),
-        genre,
+        genre: effectiveGenre,
         episodeCount: eps,
         budgetPerEpisode: budget,
       })
@@ -52,12 +58,25 @@ export default function NewTopic() {
           <div className="field">
             <label>题材</label>
             <select value={genre} onChange={(e) => setGenre(e.target.value)}>
-              <option>都市奇幻</option>
-              <option>悬疑推理</option>
-              <option>校园怪谈</option>
-              <option>古代言情</option>
+              {PRESET_GENRES.map((g) => (
+                <option key={g}>{g}</option>
+              ))}
+              <option value={CUSTOM_GENRE}>自定义…</option>
             </select>
           </div>
+          {genre === CUSTOM_GENRE ? (
+            <div className="field">
+              <label>自定义题材</label>
+              <input
+                value={customGenre}
+                onChange={(e) => setCustomGenre(e.target.value)}
+                placeholder="比如：赛博修仙、规则怪谈直播"
+              />
+              <div className="t-11" style={{ marginTop: 'var(--s-2)' }}>
+                市场分析会把自定义题材映射到市面上最贴近的题材族，给出对标关键词和竞争烈度。
+              </div>
+            </div>
+          ) : null}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--s-4)' }}>
             <div className="field">
               <label>集数</label>
@@ -74,7 +93,7 @@ export default function NewTopic() {
           </div>
           {err ? <div className="t-12" style={{ color: 'var(--danger)' }}>创建失败：{err}</div> : null}
           <div style={{ display: 'flex', gap: 'var(--s-3)' }}>
-            <button className="btn primary" onClick={create} disabled={busy || !topic.trim()}>
+            <button className="btn primary" onClick={create} disabled={busy || !topic.trim() || !effectiveGenre}>
               {busy ? '正在建项目…' : '创建项目并开始市场分析'}
             </button>
             <button className="btn" onClick={() => nav('/projects')}>取消</button>

@@ -80,6 +80,16 @@ class MarketTopic(_Base):
     protagonist: str = Field(min_length=6, max_length=140)
     targetReader: str = Field(min_length=6, max_length=140)
     hookLines: List[str] = Field(min_length=1, max_length=4, description="开头三秒抓人的钩子")
+    subgenreMatch: str = Field(
+        default="",
+        max_length=200,
+        description="自定义题材时必填：它对应市面上的哪几类题材族、竞争烈度如何；词表内题材填空串",
+    )
+    marketKeywords: List[str] = Field(
+        default=[],
+        max_length=6,
+        description="自定义题材时给出 2-6 个可在内容平台搜到对标题材的关键词；词表内题材给空列表",
+    )
 
 
 class TrendItem(_Base):

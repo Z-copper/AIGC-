@@ -171,6 +171,47 @@ export type PackageView = {
   files?: PackageFile[]
 }
 
+/** 市场分析读模型。每块独立存在，缺哪块哪块为 null——页面显示「还没跑到」。 */
+export type MarketTopicView = {
+  subgenre: string
+  coreConflict: string
+  protagonist: string
+  targetReader: string
+  hookLines: string[]
+  /** 自定义题材才有：映射到市面哪几类题材族、竞争烈度、差异化空间 */
+  subgenreMatch: string
+  /** 自定义题材才有：可在内容平台搜到对标题材的关键词 */
+  marketKeywords: string[]
+}
+
+export type MarketView = {
+  runNo: string
+  topic: MarketTopicView | null
+  trend: {
+    genre: string
+    heatLevel: string
+    windowMonths: number
+    trends: { name: string; evidence: string; implication: string }[]
+  } | null
+  competitor: {
+    comparables: { title: string; platform: string; heatLevel: string; why: string; gap: string }[]
+  } | null
+  positioning: {
+    positioning: string
+    differentiation: string
+    formatSpec: { aspectRatio: string; episodeMinutes: number; shotCountRange: string }
+    riskNotes: string[]
+  } | null
+  report: {
+    summary: string
+    verdict: string
+    comparables: { title: string; platform: string; heatLevel: string; why: string; gap: string }[]
+    audience: { ageBand: string; gender: string; tierCity: string; consumptionHabit: string }
+    positioning: string
+    risks: string[]
+  } | null
+}
+
 export type BudgetView = {
   limit: number
   reserved: number
@@ -347,6 +388,7 @@ export const api = {
   board: (runNo: string) => request<BoardView>(`/api/runs/${runNo}/board`),
   mediaView: (runNo: string) => request<MediaView>(`/api/runs/${runNo}/media`),
   packageView: (runNo: string) => request<PackageView>(`/api/runs/${runNo}/package`),
+  marketView: (runNo: string) => request<MarketView>(`/api/runs/${runNo}/market`),
 
   budget: (runNo: string) => request<BudgetView>(`/api/runs/${runNo}/budget`),
 

@@ -41,4 +41,10 @@ public class UserViewController {
     public Map<String, Object> package_(@PathVariable String runNo) {
         return service.packageList(runNo);
     }
+
+    /** 市场分析读模型：选题映射 / 趋势 / 对标 / 定位，market 页真数据来源。 */
+    @GetMapping("/api/runs/{runNo}/market")
+    public Map<String, Object> market(@PathVariable String runNo) {
+        return service.market(runNo);
+    }
 }
