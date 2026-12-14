@@ -160,15 +160,15 @@ def build_cues(clips: List[Dict[str, Any]], voice_items: List[Dict[str, Any]],
             start = max(cursor, win["start"])
             end = min(start + want, win["end"] - 0.03)
 
-            if end - start < 0.4:         # 本窗口塞不下，顺延到下个窗口
+            while end - start < 0.4:      # 连续短镜头也要继续向后寻找可用窗口
                 wi += 1
                 if wi >= len(wins):
                     break
                 win = wins[wi]
                 start = win["start"]
                 end = min(start + want, win["end"] - 0.03)
-                if end - start < 0.4:
-                    continue
+            if wi >= len(wins):
+                break
 
             cues.append({
                 "index": len(cues) + 1,
@@ -227,7 +227,10 @@ def apply(video: Path, srt: Path, mode: str) -> Dict[str, Any]:
                "-c:v", "copy", "-c:a", "copy", "-c:s", "mov_text",
                "-metadata:s:s:0", "language=chi", str(tmp)]
 
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"mode": mode, "ok": False, "error": str(exc)}
     if p.returncode != 0 or not tmp.exists() or tmp.stat().st_size == 0:
         if tmp.exists():
             tmp.unlink(missing_ok=True)

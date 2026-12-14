@@ -18,8 +18,10 @@ export default function NewTopic() {
 
   const effectiveGenre = genre === CUSTOM_GENRE ? customGenre.trim() : genre
 
-  // 粗口径预估：单集约 46 积分，按集数线性估；真实预估来自 media-gateway
-  const estimate = Math.round(eps * 46)
+  // 与网关的默认 14 镜、每镜 4 秒及 mock 价表一致
+  const estimatePerEpisode = 14 * (2 + 4 * 8 + 4 + 1)
+  const estimate = eps * estimatePerEpisode
+  const validNumbers = Number.isInteger(eps) && eps > 0 && Number.isInteger(budget) && budget > 0
 
   async function create() {
     setBusy(true)
@@ -80,11 +82,11 @@ export default function NewTopic() {
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--s-4)' }}>
             <div className="field">
               <label>集数</label>
-              <input type="number" value={eps} onChange={(e) => setEps(Number(e.target.value))} />
+              <input type="number" min="1" step="1" value={eps} onChange={(e) => setEps(Number(e.target.value))} />
             </div>
             <div className="field">
-              <label>预算上限（积分）</label>
-              <input type="number" value={budget} onChange={(e) => setBudget(Number(e.target.value))} />
+              <label>单集预算上限（积分）</label>
+              <input type="number" min="1" step="1" value={budget} onChange={(e) => setBudget(Number(e.target.value))} />
             </div>
           </div>
           <div className="field">
@@ -93,7 +95,7 @@ export default function NewTopic() {
           </div>
           {err ? <div className="t-12" style={{ color: 'var(--danger)' }}>创建失败：{err}</div> : null}
           <div style={{ display: 'flex', gap: 'var(--s-3)' }}>
-            <button className="btn primary" onClick={create} disabled={busy || !topic.trim() || !effectiveGenre}>
+            <button className="btn primary" onClick={create} disabled={busy || !topic.trim() || !effectiveGenre || !validNumbers}>
               {busy ? '正在建项目…' : '创建项目并开始市场分析'}
             </button>
             <button className="btn" onClick={() => nav('/projects')}>取消</button>
@@ -104,24 +106,24 @@ export default function NewTopic() {
           <div className="t-16">预估</div>
           <div>
             <div className="num">{estimate}</div>
-            <div className="t-11">积分（{eps} 集 × 约 46）</div>
+            <div className="t-11">模拟媒体积分（{eps} 集 × 约 {estimatePerEpisode}）</div>
           </div>
           <div className="inset">
-            <div className="t-12">预算上限 {budget}</div>
+            <div className="t-12">单集预算上限 {budget}</div>
             <div className="bar" style={{ marginTop: 'var(--s-2)' }}>
               <i
                 style={{
-                  width: `${Math.min(100, Math.round((estimate / budget) * 100))}%`,
-                  background: estimate > budget ? 'var(--danger)' : 'var(--series-1)',
+                  width: `${budget > 0 ? Math.min(100, Math.round((estimatePerEpisode / budget) * 100)) : 0}%`,
+                  background: estimatePerEpisode > budget ? 'var(--danger)' : 'var(--series-1)',
                 }}
               />
             </div>
             <div className="t-11" style={{ marginTop: 'var(--s-2)' }}>
-              {estimate > budget ? '预估超出上限，建议减少集数或提高上限' : '预估在上限内，出片前还会再确认一次'}
+              {estimatePerEpisode > budget ? '单集媒体预估超出上限' : '单集媒体预估在上限内，出片前还会再确认一次'}
             </div>
           </div>
           <div className="t-11">
-            真实预估在出片前由 media-gateway 按镜头明细重算，这里只是先给个量级。
+            按默认镜头数和模拟价表估算，出片前会重新计算。
           </div>
         </div>
       </div>

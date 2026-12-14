@@ -35,14 +35,14 @@ PRICE_TABLE = [
 
 
 class Shot(BaseModel):
-    seconds: float = 4.0
+    seconds: float = Field(default=4.0, ge=0, allow_inf_nan=False)
     refImages: List[str] = Field(default_factory=list)
 
 
 class EstimateIn(BaseModel):
     runNo: str = "R-DRAFT"
-    episodes: int = 1
-    shotsPerEpisode: int = 14
+    episodes: int = Field(default=1, gt=0)
+    shotsPerEpisode: int = Field(default=14, gt=0)
     shots: List[Shot] = Field(default_factory=list)   # 给了明细就按明细算，不给就按均值
     channels: List[str] = Field(default_factory=lambda: ["IMAGE", "VIDEO", "AUDIO", "EDIT"])
 
@@ -55,8 +55,8 @@ class GenerateIn(BaseModel):
 
     runNo: str
     channel: str
-    count: int = 1
-    seconds: float = 0.0
+    count: int = Field(default=1, ge=0)
+    seconds: float = Field(default=0.0, ge=0, allow_inf_nan=False)
     refImages: List[str] = Field(default_factory=list)
     params: Dict[str, str] = Field(default_factory=dict)
 

@@ -96,6 +96,8 @@ class LlmProvider:
     def __init__(self) -> None:
         self.mode = os.environ.get("LLM_MODE", "mock").strip().lower()
         self.api_key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
+        if self.mode == "real" and not self.api_key:
+            raise LlmError("config", "LLM_MODE=real 时必须设置 DEEPSEEK_API_KEY")
         self.base_url = os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com").rstrip("/")
         self.model = os.environ.get("DEEPSEEK_MODEL", "deepseek-v4-flash")
         self.judge_model = os.environ.get("DEEPSEEK_JUDGE_MODEL", self.model)

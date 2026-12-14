@@ -62,7 +62,10 @@ public class RunRepository {
     }
 
     public Optional<RunRow> findRun(String runNo) {
-        return jdbc.query("SELECT * FROM wf_run WHERE run_no=? AND is_deleted=0", RUN_MAPPER, runNo)
+        return jdbc.query("SELECT r.id, r.run_no, r.project_id, r.stage, r.status, "
+                        + "COALESCE(b.limit_credit, r.budget_credit) AS budget_credit, r.spent_credit "
+                        + "FROM wf_run r LEFT JOIN budget_token b ON b.run_id=r.id AND b.is_deleted=0 "
+                        + "WHERE r.run_no=? AND r.is_deleted=0", RUN_MAPPER, runNo)
                 .stream().findFirst();
     }
 
@@ -81,7 +84,10 @@ public class RunRepository {
     }
 
     public List<RunRow> listRuns() {
-        return jdbc.query("SELECT * FROM wf_run WHERE is_deleted=0 ORDER BY id DESC LIMIT 50", RUN_MAPPER);
+        return jdbc.query("SELECT r.id, r.run_no, r.project_id, r.stage, r.status, "
+                + "COALESCE(b.limit_credit, r.budget_credit) AS budget_credit, r.spent_credit "
+                + "FROM wf_run r LEFT JOIN budget_token b ON b.run_id=r.id AND b.is_deleted=0 "
+                + "WHERE r.is_deleted=0 ORDER BY r.id DESC LIMIT 50", RUN_MAPPER);
     }
 
     public int countRunsByPrefix(String prefix) {
@@ -257,6 +263,7 @@ public class RunRepository {
 
     public void updateBudgetLimit(long runId, int limit) {
         jdbc.update("UPDATE budget_token SET limit_credit=?, version=version+1 WHERE run_id=?", limit, runId);
+        jdbc.update("UPDATE wf_run SET budget_credit=? WHERE id=?", limit, runId);
     }
 
     public void addSpent(long runId, int delta) {

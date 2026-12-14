@@ -7,8 +7,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
   })
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
-  const body = (await res.json()) as ApiEnvelope<T>
+  const body = (await res.json().catch(() => null)) as ApiEnvelope<T> | null
+  if (!res.ok) throw new Error(body?.msg || `${res.status} ${res.statusText}`)
+  if (!body) throw new Error('服务器返回了无效的响应')
   if (body.code !== 0) throw new Error(body.msg)
   return body.data
 }

@@ -1,5 +1,6 @@
 import { NavLink, useParams } from 'react-router-dom'
 import { STAGES } from '../lib/constants'
+import logo from '../assets/manxiaodao-logo.png'
 
 /** 左侧导航：全局入口 + （在运行内时）四阶段进度。基准是青枫那套「图标导航 + 金色选中」。 */
 export default function Sidebar({ active, stage }: { active?: string; stage?: string }) {
@@ -12,10 +13,7 @@ export default function Sidebar({ active, stage }: { active?: string; stage?: st
   return (
     <aside className="sidebar">
       <div className="brand">
-        <span className="mark">漫</span>
-        <span className="name">
-          漫剧 <span>STUDIO</span>
-        </span>
+        <img className="brand-logo" src={logo} alt="漫小导" />
       </div>
 
       <div className="navgroup">

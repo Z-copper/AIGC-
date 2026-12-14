@@ -23,6 +23,7 @@ services:
     environment:
       DB_PATH: /data/app.db
       SCHEMA_PATH: /app/db/schema.sql
+      ARTIFACTS_DIR: /artifacts
       AGENT_RUNTIME_CMD: python
       AGENT_RUNTIME_SCRIPT: /app/backend/python/agent_runtime/runtime.py
       AGENT_RUNTIME_MODE: subprocess

@@ -53,6 +53,22 @@ class TestShotPrompt(unittest.TestCase):
 class TestVoiceoverPlan(unittest.TestCase):
     """配音清单只列条目与预算，不假装音轨已经合成。"""
 
+    def test_reads_story_run_when_upstream_is_board(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            story = Path(tmp) / "R-STORY"
+            story.mkdir()
+            (story / "story.script.r0.json").write_text(json.dumps({
+                "scenes": [{"no": 1, "beats": [
+                    {"characterAnchor": "@CHR-01", "dialogue": "你好。"},
+                ]}],
+            }, ensure_ascii=False), encoding="utf-8")
+            (story / "story.characters.r0.json").write_text(json.dumps({
+                "characters": [{"anchor": "@CHR-01", "name": "林晚"}],
+            }, ensure_ascii=False), encoding="utf-8")
+            result = deterministic.media_audio(
+                Path(tmp), "R-MEDIA", "R-BOARD", {"storyRunNo": "R-STORY"})
+            self.assertEqual(result["voiceoverItems"][0]["speaker"], "林晚")
+
     def test_items_from_script_beats(self):
         with tempfile.TemporaryDirectory() as tmp:
             run = Path(tmp) / "R-T"

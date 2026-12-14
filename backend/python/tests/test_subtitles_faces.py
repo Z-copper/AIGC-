@@ -1,8 +1,12 @@
 """字幕时间轴与人脸比对：这两块最容易「看着有、其实空」，用测试钉住边界。"""
 
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "agent_runtime"))
 
 from agents import facecheck, subtitles
 from judges.rules import rule_compose_ok, rule_identity_honest
@@ -33,6 +37,23 @@ class TestSubtitleTimeline(unittest.TestCase):
     def test_no_lines_no_cues(self):
         self.assertEqual(subtitles.build_cues(self.CLIPS, []), [])
         self.assertEqual(subtitles.build_cues([], self.LINES), [])
+
+    def test_missing_ffmpeg_returns_subtitle_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            subtitle = Path(tmp) / "episode.srt"
+            subtitle.write_text("字幕", encoding="utf-8")
+            with patch.object(subtitles.subprocess, "run", side_effect=FileNotFoundError("ffmpeg")):
+                result = subtitles.apply(Path(tmp) / "episode.mp4", subtitle, "soft")
+        self.assertFalse(result["ok"])
+        self.assertIn("ffmpeg", result["error"])
+
+    def test_consecutive_short_shots_do_not_drop_next_line(self):
+        clips = [{"shotNo": 1, "durationSec": 0.2},
+                 {"shotNo": 2, "durationSec": 0.2},
+                 {"shotNo": 3, "durationSec": 2.0}]
+        cues = subtitles.build_cues(clips, [{"text": "你好。"}])
+        self.assertEqual(len(cues), 1)
+        self.assertEqual(cues[0]["shotNo"], 3)
 
     def test_overflow_lines_are_dropped_not_stretched(self):
         """台词远多于片长时，宁可少排也不把所有台词硬塞进最后几秒。"""

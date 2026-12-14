@@ -18,9 +18,11 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 PY_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PY_ROOT))
@@ -30,8 +32,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from agents.contracts import CONTRACTS  # noqa: E402
 from agents.stage_agent import ContractViolation, PromptLibrary, StageAgent  # noqa: E402
 from judges.rules import run_all  # noqa: E402
-from providers.llm import LlmReply  # noqa: E402
+from providers.llm import LlmError, LlmProvider, LlmReply  # noqa: E402
 from samples import SAMPLES  # noqa: E402
+
+
+class TestLlmConfiguration(unittest.TestCase):
+    def test_real_mode_requires_api_key(self):
+        with patch.dict(os.environ, {"LLM_MODE": "real", "DEEPSEEK_API_KEY": ""}):
+            with self.assertRaises(LlmError):
+                LlmProvider()
 
 
 class FakeLlm:

@@ -29,11 +29,12 @@ public class ProjectRepository {
                    substr(p.update_time, 6, 5) AS updated,
                    COALESCE(r.run_no,'') AS run_no, COALESCE(r.stage,'') AS stage,
                    COALESCE(r.status,'') AS run_status,
-                   COALESCE(r.spent_credit,0) AS spent, COALESCE(r.budget_credit,0) AS cap,
+                   COALESCE(r.spent_credit,0) AS spent, COALESCE(b.limit_credit,r.budget_credit,0) AS cap,
                    COALESCE((SELECT COUNT(*) FROM wf_step s WHERE s.run_id = r.id),0) AS steps_total,
                    COALESCE((SELECT COUNT(*) FROM wf_step s WHERE s.run_id = r.id AND s.state='SUCCEEDED'),0) AS steps_done
             FROM projects p
             LEFT JOIN wf_run r ON r.id = (SELECT MAX(id) FROM wf_run WHERE project_id = p.id)
+            LEFT JOIN budget_token b ON b.run_id = r.id AND b.is_deleted = 0
             WHERE p.is_deleted = 0
             """;
 

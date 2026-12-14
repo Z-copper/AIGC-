@@ -368,12 +368,15 @@ def media_audio(out_dir: Path, run_no: str, upstream: str,
     TTS 还没接（要选音色、按字计费），所以这里只算清单和预算，
     status 一律「待配音」，不假装已经合成了音轨。
     """
-    script = _take(out_dir, run_no, upstream, "story.script") or {}
+    script = (_take(out_dir, run_no, upstream, "story.script")
+              or _take(out_dir, run_no, variables.get("storyRunNo", ""), "story.script") or {})
     scenes = script.get("scenes") or []
     if not scenes:
         raise MissingUpstream("没有剧本（story.script），配音清单没有输入")
 
-    chars = (_take(out_dir, run_no, upstream, "story.characters") or {}).get("characters") or []
+    chars = (_take(out_dir, run_no, upstream, "story.characters")
+             or _take(out_dir, run_no, variables.get("storyRunNo", ""), "story.characters") or {})
+    chars = chars.get("characters") or []
     name_of = {str(c.get("anchor")): _clip(c.get("name"), 20) for c in chars}
 
     items = []
