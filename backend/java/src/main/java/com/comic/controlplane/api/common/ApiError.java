@@ -1,4 +1,4 @@
-package com.comic.controlplane.api;
+package com.comic.controlplane.api.common;
 
 /** 业务异常：带 HTTP 状态码，由 ApiExceptionHandler 转成统一返回格式。 */
 public class ApiError extends RuntimeException {

@@ -1,5 +1,6 @@
-package com.comic.controlplane.api;
+package com.comic.controlplane.api.admin;
 
+import com.comic.controlplane.api.common.ApiResponse;
 import com.comic.controlplane.dag.DagNode;
 import com.comic.controlplane.dag.DagRegistry;
 import com.comic.controlplane.dag.StageDag;

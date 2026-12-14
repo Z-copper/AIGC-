@@ -1,5 +1,9 @@
-package com.comic.controlplane.api;
+package com.comic.controlplane.api.run;
 
+import com.comic.controlplane.api.cast.CastService;
+import com.comic.controlplane.api.common.ApiError;
+import com.comic.controlplane.api.common.ApiResponse;
+import com.comic.controlplane.api.dispatch.AgentDispatcher;
 import com.comic.controlplane.budget.BudgetService;
 import com.comic.controlplane.budget.MediaGatewayClient;
 import com.comic.controlplane.config.ControlPlaneProperties;
@@ -150,7 +154,8 @@ public class RunService {
                 }
                 Prepared prepared;
                 try {
-                    prepared = tx.execute(s -> prepare(run, dag, fresh, maxRounds));
+                    MediaPlan plan = planMedia(run, fresh.stepKey());
+                    prepared = tx.execute(s -> prepare(run, dag, fresh, plan));
                 } catch (ApiError e) {
                     // 预算不够：环节事务已回滚，刹车状态跟着没了，得单独补一刀再往上抛
                     if (e.getMessage() != null && e.getMessage().contains("预算")) {
@@ -289,7 +294,7 @@ public class RunService {
                             boolean gate, int reserved, MediaPlan plan, TaskEnvelope envelope) {
     }
 
-    private Prepared prepare(RunRepository.RunRow run, StageDag dag, RunRepository.StepRow step, int maxRounds) {
+    private Prepared prepare(RunRepository.RunRow run, StageDag dag, RunRepository.StepRow step, MediaPlan plan) {
         DagNode node = dag.node(step.stepKey());
 
         List<ArtifactRef> upstream = new ArrayList<>();
@@ -306,7 +311,6 @@ public class RunService {
         String comment = step.revisionNo() > 0 ? repo.lastRemark(run.id(), step.id()).orElse("") : "";
 
         // ---- 预算：先问价再预占，跑完结算 ----
-        MediaPlan plan = planMedia(run, step.stepKey());
         int reserved = budgetService.reserve(run.id(), plan.reserve());
         if (reserved > 0) {
             repo.appendEvent(run.id(), step.id(), EventType.BUDGET_RESERVE.name(), taskId,
@@ -404,10 +408,15 @@ public class RunService {
         // 跨阶段取产物：一个 run 只跑一个阶段，下游阶段要读上游那份数据，
         // 所以把「同项目、上一阶段、最近一次跑成功」的运行号带给 agent。
         // 不带这个，BOARD 的资产登记、MEDIA 的镜头清单都只能吃 mock 占位。
-        Stage prev = Stage.valueOf(run.stage()).previous();
+        Stage currentStage = Stage.valueOf(run.stage());
+        Stage prev = currentStage.previous();
         if (prev != null) {
             repo.findLatestSucceededRun(run.projectId(), prev.name())
                     .ifPresent(up -> vars.put("upstreamRunNo", up.runNo()));
+        }
+        if (currentStage == Stage.MEDIA) {
+            repo.findLatestSucceededRun(run.projectId(), Stage.STORY.name())
+                    .ifPresent(story -> vars.put("storyRunNo", story.runNo()));
         }
         return vars;
     }
@@ -574,8 +583,8 @@ public class RunService {
                 run.budgetCredit(), run.spentCredit(), dag.gateCount(), briefs(steps, dag), artifacts);
     }
 
-    public List<ApiResponse.StepBrief> listRuns() {
-        return List.of();
+    public List<RunRepository.RunRow> listRuns() {
+        return repo.listRuns();
     }
 
     /** 预算快照：上限 / 已预占 / 已实扣 / 刹车状态。 */

@@ -1,5 +1,6 @@
-package com.comic.controlplane.api;
+package com.comic.controlplane.api.view;
 
+import com.comic.controlplane.api.cast.CastService;
 import com.comic.controlplane.config.ControlPlaneProperties;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.stereotype.Service;

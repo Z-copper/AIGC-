@@ -1,5 +1,6 @@
-package com.comic.controlplane.api;
+package com.comic.controlplane.api.story;
 
+import com.comic.controlplane.api.cast.CastService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;

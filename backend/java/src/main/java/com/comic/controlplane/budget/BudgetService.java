@@ -1,6 +1,6 @@
 package com.comic.controlplane.budget;
 
-import com.comic.controlplane.api.ApiError;
+import com.comic.controlplane.api.common.ApiError;
 import com.comic.controlplane.repo.RunRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;

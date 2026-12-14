@@ -1,5 +1,6 @@
-package com.comic.controlplane.api;
+package com.comic.controlplane.api.cast;
 
+import com.comic.controlplane.api.common.ApiResponse;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;

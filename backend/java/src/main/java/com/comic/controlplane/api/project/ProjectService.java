@@ -1,5 +1,7 @@
-package com.comic.controlplane.api;
+package com.comic.controlplane.api.project;
 
+import com.comic.controlplane.api.common.ApiError;
+import com.comic.controlplane.api.common.ApiResponse;
 import com.comic.controlplane.repo.ProjectRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;

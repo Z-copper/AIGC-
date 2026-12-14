@@ -1,6 +1,6 @@
 package com.comic.controlplane.budget;
 
-import com.comic.controlplane.api.ApiError;
+import com.comic.controlplane.api.common.ApiError;
 import com.comic.controlplane.config.ControlPlaneProperties;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;

@@ -1,4 +1,4 @@
-package com.comic.controlplane.api;
+package com.comic.controlplane.api.admin;
 
 import org.springframework.stereotype.Service;
 

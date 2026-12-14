@@ -1,4 +1,4 @@
-package com.comic.controlplane.api;
+package com.comic.controlplane.api.common;
 
 import java.util.List;
 import java.util.Map;

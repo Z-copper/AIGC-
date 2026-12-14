@@ -1,4 +1,4 @@
-package com.comic.controlplane.api;
+package com.comic.controlplane.api.common;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;

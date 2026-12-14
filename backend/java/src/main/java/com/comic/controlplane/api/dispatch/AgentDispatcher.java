@@ -1,4 +1,4 @@
-package com.comic.controlplane.api;
+package com.comic.controlplane.api.dispatch;
 
 import com.comic.controlplane.config.ControlPlaneProperties;
 import com.comic.controlplane.envelope.ArtifactRef;

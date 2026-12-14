@@ -22,11 +22,20 @@ AIGC漫剧自动化/
 ├── backend/
 │   ├── java/                  Java 后端：工作流控制面（Spring Boot 3.3 / Java 17）
 │   │   ├── src/main/java/com/comic/controlplane/
-│   │   │   ├── api/           对外接口 + 派发器 + 调度器 + 业务编排
+│   │   │   ├── api/           对外 HTTP 层，按业务类别分包
+│   │   │   │   ├── common/      统一返回 ApiResponse、业务异常 ApiError、全局异常处理
+│   │   │   │   ├── project/     项目：ProjectController + ProjectService
+│   │   │   │   ├── story/       剧本：StoryController + StoryService
+│   │   │   │   ├── cast/        角色定妆：CastController + CastService
+│   │   │   │   ├── run/         运行与调度：RunController + RunService + RunScheduler
+│   │   │   │   ├── dispatch/    AgentDispatcher：起 agent 子进程、算幂等指纹
+│   │   │   │   ├── admin/       后台：AdminController + 技能块 SkillBlockService
+│   │   │   │   └── view/        读模型：UserViewController + UserViewService
 │   │   │   ├── state/         7 态状态机 + 事件类型
 │   │   │   ├── dag/           DAG 节点与注册表
 │   │   │   ├── envelope/      任务信封 / 结果信封 / 产物引用
 │   │   │   ├── repo/          运行与步骤读写
+│   │   │   ├── budget/        积分预占 / 实扣 / 释放 + 媒体网关调用
 │   │   │   └── config/        SQLite 自动建表、CORS、配置
 │   │   ├── src/main/resources/workflow.dag   34 环节 / 9 道人工门 / 每步预占积分
 │   │   └── pom.xml, mvnw, Dockerfile
@@ -53,6 +62,8 @@ AIGC漫剧自动化/
 ├── scripts/                   一键启动脚本
 └── docker-compose.yml         装了 Docker 才用；本地默认三进程直跑
 ```
+
+`api/` 分包约定：一个业务聚合一个包，Controller 与其唯一的 Service 同包；跨包协作只走 `common`（返回体 / 异常）和 `dispatch`（派发器）；新类不要再直接放进 `api` 根包。
 
 ## 本地启动
 
